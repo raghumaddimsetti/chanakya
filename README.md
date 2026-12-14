@@ -1,0 +1,25 @@
+# Chanakya AI Assistance · Stage 1
+
+Native Android Kotlin, minimum Android 8. On first launch choose one of five roles. Talk opens a Telugu voice session by orb tap or deliberate double shake. The sensor is scoped to the visible Talk tab. Two acceleration peaks above 2.8 g, separated by a drop below 1.5 g and 100–650 ms apart, trigger one session with a 2.5-second cooldown. These defaults require walking and shake trials on target phones. Build & Life includes mode selection and optional trusted-contact setup. Vision Eye currently provides a voice navigation hint.
+
+## Build and run
+
+Use JDK 17, Gradle 8.9, SDK platform 35 and Android build tools 35.0.0. Install Python 3 and espeak-ng with Telugu voice data. Run from the repository root:
+
+    python3 tools/generate-offline-audio.py
+    gradle :app:assembleDebug
+    adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+GitHub Actions performs audio generation and the Gradle build on each push. Download chanakya-debug-apk from the successful run's Artifacts. Generated recordings and the text are available without a network connection. Recognition depends on an installed Android recognizer supporting Telugu. The mic permission is requested on first use.
+
+## Gemini relay
+
+Use Node 22 or later. From backend/, copy .env.example to .env and supply GEMINI_API_KEY. Start with:
+
+    node --env-file=.env server.mjs
+
+Default bind address is 127.0.0.1:8080. Put the relay behind HTTPS for Android access. HOST, PORT and GEMINI_MODEL are configurable. In a hosted deployment inject GEMINI_API_KEY as a runtime secret. If deployment is performed by GitHub Actions, map the GitHub environment secret to the server's secret store. The APK job does not need it. Set repository Actions variable CHANAKYA_API_URL to the full HTTPS /reply URL, or export that variable before a local build. An empty endpoint or unavailable relay invokes the local response. The relay is a pilot service with a per-process request cap. Restrict access to testers at your gateway before exposing it publicly.
+
+## Device acceptance checks
+
+Test a fresh install, welcome speech, all five role choices, persistence after relaunch, all tabs, denied and granted microphone permission, TalkBack navigation, network loss and missing credentials. Compare normal walking with deliberate shakes on each target phone. Test switching tabs or locking the screen during listening and requests. To exercise emergency alert cancellation, enroll a consenting test contact and cancel the timer. Leaving the activity cancels pending alerts. SMS submission requires device permission and carrier service. Delivery is unconfirmed. Crisis and scam matching runs on-device before the relay and is limited to its listed phrases.

@@ -1,0 +1,39 @@
+import http from 'node:http';
+export const systemPrompt = "You are Chanakya AI, a wise, deeply empathetic Telugu elder sibling and guardian. Speak in warm, simple, natural Telugu (Tenglish friendly). Never lecture or judge. When the user is angry, hurt (love/family betrayal), or panicked, calm them down in 2-3 short sentences, validate their pain, stop impulsive actions, and gently guide them back to loved ones.";
+const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const key = process.env.GEMINI_API_KEY;
+let remaining = 30;
+setInterval(() => { remaining = 30; }, 60000).unref();
+http.createServer(async (req, res) => {
+  function reply(status, value = {}) {
+    res.writeHead(status, {'Content-Type':'application/json', 'Cache-Control':'no-store'});
+    res.end(JSON.stringify(value));
+  }
+  if (req.method !== 'POST' || req.url !== '/reply') return reply(404);
+  if (!key) return reply(503);
+  if (!remaining) return reply(429);
+  try {
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of req) {
+      bytes += chunk.length;
+      if (bytes > 8192) return reply(413);
+      chunks.push(chunk);
+    }
+    let body;
+    try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { return reply(400); }
+    if (typeof body?.text !== 'string' || !body.text.trim() || body.text.length > 2000) return reply(400);
+    if (!remaining) return reply(429);
+    remaining--;
+    const result = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent', {
+      method:'POST', headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      signal:AbortSignal.timeout(12000),
+      body:JSON.stringify({system_instruction:{parts:[{text:systemPrompt}]},contents:[{role:'user',parts:[{text:body.text}]}],generationConfig:{maxOutputTokens:768}})
+    });
+    if (!result.ok) return reply(502);
+    const candidate = (await result.json()).candidates?.[0];
+    const text = candidate?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join('').trim();
+    if (!text || candidate.finishReason !== 'STOP') return reply(502);
+    reply(200,{text});
+  } catch { reply(502); }
+}).listen(Number(process.env.PORT || 8080),process.env.HOST || '127.0.0.1');
