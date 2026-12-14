@@ -9,8 +9,9 @@ http.createServer(async (req, res) => {
     res.writeHead(status, {'Content-Type':'application/json', 'Cache-Control':'no-store'});
     res.end(JSON.stringify(value));
   }
+  const vision = req.url === '/vision';
   const guard = req.url === '/analyze';
-  if (req.method !== 'POST' || (!guard && req.url !== '/reply')) return reply(404);
+  if (req.method !== 'POST' || (!vision && !guard && req.url !== '/reply')) return reply(404);
   if (!key) return reply(503);
   if (!remaining) return reply(429);
   try {
@@ -18,13 +19,18 @@ http.createServer(async (req, res) => {
     let bytes = 0;
     for await (const chunk of req) {
       bytes += chunk.length;
-      if (bytes > (guard ? 2400000 : 8192)) return reply(413);
+      if (bytes > ((guard || vision) ? 2400000 : 8192)) return reply(413);
       chunks.push(chunk);
     }
     let body;
     try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { return reply(400); }
     let parts, instruction, generationConfig;
-    if (guard) {
+    if (vision) {
+      const { buildVision } = await import('./vision.mjs');
+      const request = buildVision(body);
+      if (!request) return reply(400);
+      ({parts,instruction,generationConfig} = request);
+    } else if (guard) {
       const { buildAnalysis } = await import('./scam.mjs');
       const analysis = buildAnalysis(body);
       if (!analysis) return reply(400);

@@ -192,6 +192,7 @@ class MainActivity : Activity() {
             nav.addView(button(name) {
                 cancelVoice()
                 if (index == 1) startActivity(Intent(this, `in`.chanakya.assistance.guard.GuardActivity::class.java))
+                else if (index == 2) startActivity(Intent(this, `in`.chanakya.assistance.vision.VisionActivity::class.java))
                 else { tab = index; render(); sensorState() }
             }.apply { textSize = 14f; isSelected = index == tab; setPadding(0,dp(4),0,dp(4))
                 if (isSelected) setTextColor(Color.YELLOW)
@@ -283,6 +284,11 @@ class MainActivity : Activity() {
             startActivity(Intent(this, `in`.chanakya.assistance.guard.GuardActivity::class.java).putExtra("draft", words)); return
         }
         val network = getSystemService(android.net.ConnectivityManager::class.java)
+        val visionMode = `in`.chanakya.assistance.vision.VisionMode.command(words)
+        if (visionMode != null) {
+            startActivity(Intent(this, `in`.chanakya.assistance.vision.VisionActivity::class.java).putExtra("capture",visionMode.name))
+            return
+        }
         if (BuildConfig.API_URL.isBlank() || network?.activeNetwork == null) { fallback(); return }
         thinking = true
         status.text = "ఒక్క క్షణం…"
