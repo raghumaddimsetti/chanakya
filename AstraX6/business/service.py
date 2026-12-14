@@ -23,6 +23,9 @@ def db():
     return sqlite3.connect(os.getenv('ASTRA_DB','accounts.db'), timeout=10)
 with closing(db()) as c:
     c.executescript("""
+    CREATE TABLE IF NOT EXISTS invites(uid TEXT PRIMARY KEY,code TEXT UNIQUE);
+    CREATE TABLE IF NOT EXISTS referrals(uid TEXT PRIMARY KEY,inviter TEXT);
+    CREATE TABLE IF NOT EXISTS settlements(month TEXT PRIMARY KEY,net_paise INTEGER);
     CREATE TABLE IF NOT EXISTS users(uid TEXT PRIMARY KEY, joined INTEGER);
     CREATE TABLE IF NOT EXISTS auth(digest TEXT PRIMARY KEY, uid TEXT, kind TEXT, expires INTEGER);
     CREATE TABLE IF NOT EXISTS backup(uid TEXT,slot TEXT, payload TEXT, updated INTEGER,PRIMARY KEY(uid,slot));
@@ -117,10 +120,22 @@ def api(op):
         slot=data.get("slot","main")
         if slot not in ("main","extra"):
             abort(400)
+        if op=='invite':
+            c.execute("insert or ignore into invites values(?,?)",(uid,secrets.token_hex(6)))
+            return dict(code=c.execute("select code from invites where uid=?",(uid,)).fetchone()[0],
+                        count=c.execute("select count(*) from referrals where inviter=?",(uid,)).fetchone()[0])
+        if op=='redeem':
+            owner=c.execute("select uid from invites where code=?",(str(data.get("code","")),)).fetchone()
+            if not owner or owner[0]==uid:
+                abort(400)
+            if not c.execute("insert or ignore into referrals values(?,?)",(uid,owner[0])).rowcount:
+                abort(409)
+            return dict(ok=True)
         if op=='logout':
             c.execute("delete from auth where digest=?",(key,))
         elif op=='delete':
-            for table in ('auth','backup','metrics','plans','users'):
+            c.execute("delete from referrals where inviter=?",(uid,))
+            for table in ('invites','referrals','auth','backup','metrics','plans','users'):
                 c.execute("delete from "+table+" where uid=?",(uid,))
         elif op=='backup':
             if slot=="extra" and not c.execute("select 1 from plans where uid=? and expires>?",(uid,now())).fetchone():
@@ -173,4 +188,6 @@ def dashboard():
             return c.execute(sql).fetchone()[0]
         values=[count(q) for q in ["select count(*) from users","select count(distinct uid) from metrics where day=date('now')","select count(*) from plans where expires>unixepoch()","select count(*) from backup"]]
         totals=c.execute("select event,count(distinct uid) from metrics where day>=date('now','-6 days') group by event order by 2 desc").fetchall()
-    return render_template("dashboard.html",values=values,totals=totals,peak=max([1]+[r[1] for r in totals]))
+        revenue=c.execute("select month,net_paise from settlements order by month desc limit 12").fetchall()
+        accepted=count("select count(*) from referrals")
+    return render_template("dashboard.html",revenue=revenue,accepted=accepted,values=values,totals=totals,peak=max([1]+[r[1] for r in totals]))

@@ -78,6 +78,7 @@ class VoiceService : Service(), RecognitionListener {
   private var running = false
   private var awake = false
   private var speaking = false
+  private var failures8 = 0
   private var lang = "en-IN"
   private var thinking = false
   private var templates: List<Phrase>? = null
@@ -336,7 +337,19 @@ class VoiceService : Service(), RecognitionListener {
                   RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                   RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
               )
-              .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang))
+              .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+              .apply {
+                if (Build.VERSION.SDK_INT >= 34 &&
+                    getSharedPreferences("settings", 0).getBoolean("languages8", false)) {
+                  putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+                  putExtra(
+                      RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,
+                      RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+                  putStringArrayListExtra(
+                      RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
+                      arrayListOf("en-IN", "te-IN", "hi-IN"))
+                }
+              })
     } catch (e: Exception) {
       stopSelf()
     }
@@ -596,11 +609,13 @@ class VoiceService : Service(), RecognitionListener {
       schedule(
           if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
               350
-          else 2000)
+          else Astra8.delay(++failures8))
     }
   }
 
-  override fun onReadyForSpeech(b: Bundle?) {}
+  override fun onReadyForSpeech(b: Bundle?) {
+    failures8 = 0
+  }
 
   override fun onBeginningOfSpeech() {}
 

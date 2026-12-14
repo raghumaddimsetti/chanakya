@@ -50,6 +50,16 @@ class Business(unittest.TestCase):
     def test_delete(self):
         self.api("delete")
         self.assertEqual(self.api("restore").status_code,401)
+    def test_invites(self):
+        code=self.api("invite").json["code"]
+        self.assertEqual(self.api("redeem",code=code).status_code,400)
+        inviter=self.headers
+        self.headers=self.login(secrets.token_hex())
+        self.assertEqual(self.api("redeem",code=code).status_code,200)
+        self.assertEqual(self.api("redeem",code=code).status_code,409)
+        self.assertEqual(self.client.post("/api/invite",json={},headers=inviter).json["count"],1)
+        self.api("delete")
+        self.assertEqual(self.client.post("/api/invite",json={},headers=inviter).json["count"],0)
     def test_logout(self):
         self.api('logout')
         self.assertEqual(self.api('event',event='home').status_code,401)

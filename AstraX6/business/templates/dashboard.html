@@ -5,3 +5,6 @@
 <section>{% for label in ['Accounts','Active today · UTC','Plus · last verified','Stored backups'] %}<article>{{label}}<strong>{{values[loop.index0]}}</strong></article>{% endfor %}</section>
 <main><h2>People by tab · 7 days</h2>{% for name,n in totals %}<p>{{name|title}}<b>{{n}}</b></p><i style="width:{{100*n/peak}}%"></i>{% else %}<p>No opted-in activity yet.</p>{% endfor %}</main>
 <p>Usage counts include consenting accounts only. Plans reflect the latest Play verification and recorded expiry. Refunds can take time to appear.</p>
+<main><h2>Growth</h2><p>Invitations accepted <b>{{accepted}}</b></p><h2>Monthly settlements</h2>
+{% for month,net in revenue %}<p>{{month}}<b>₹{{"%.2f"|format(net/100)}}</b></p>{% else %}<p>No settlement reports imported.</p>{% endfor %}
+<small>Manual net payout records in INR. Excludes live estimates.</small></main>

@@ -65,39 +65,59 @@ class Store7(private val a: Activity, private val verify: (String) -> Unit) {
     client.queryProductDetailsAsync(
         QueryProductDetailsParams.newBuilder().setProductList(listOf(item)).build()) { r, list ->
           val p = list.productDetailsList.firstOrNull()
-          val offer =
-              p?.subscriptionOfferDetails?.firstOrNull {
-                it.basePlanId == "monthly" && it.offerId == null
+          val offers =
+              p?.subscriptionOfferDetails.orEmpty().filter {
+                it.basePlanId in listOf("monthly", "student", "family", "business") &&
+                    it.offerId == null &&
+                    it.pricingPhases.pricingPhaseList.lastOrNull()?.billingPeriod == "P1M"
               }
-          if (r.responseCode != 0 || p == null || offer == null) {
-            say("Plan not available in this region")
+          if (r.responseCode != 0 || p == null || offers.isEmpty()) {
+            say("No monthly plan available")
             return@queryProductDetailsAsync
           }
-          val price = offer.pricingPhases.pricingPhaseList.last().formattedPrice
           a.runOnUiThread {
-            if (a.isFinishing || a.isDestroyed) return@runOnUiThread
-            android.app.AlertDialog.Builder(a)
-                .setTitle("Astra Plus")
-                .setMessage(
-                    "Second encrypted backup slot • " +
-                        price +
-                        " per month. Renews automatically until cancelled in Google Play. No bundled Gemini usage.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Review in Play") { _, _ ->
-                  val details =
-                      BillingFlowParams.ProductDetailsParams.newBuilder()
-                          .setProductDetails(p)
-                          .setOfferToken(offer.offerToken)
-                          .build()
-                  val params =
-                      BillingFlowParams.newBuilder()
-                          .setObfuscatedAccountId(uid)
-                          .setProductDetailsParamsList(listOf(details))
-                          .build()
-                  if (client.launchBillingFlow(a, params).responseCode != 0)
-                      say("Play checkout unavailable")
-                }
-                .show()
+            if (!a.isFinishing && !a.isDestroyed)
+                android.app.AlertDialog.Builder(a)
+                    .setTitle("Plus • single account plans")
+                    .setItems(
+                        offers
+                            .map {
+                              it.basePlanId +
+                                  "   " +
+                                  it.pricingPhases.pricingPhaseList.last().formattedPrice +
+                                  " / month"
+                            }
+                            .toTypedArray()) { _, index ->
+                          val offer = offers[index]
+                          val price = offer.pricingPhases.pricingPhaseList.last().formattedPrice
+                          a.runOnUiThread {
+                            if (a.isFinishing || a.isDestroyed) return@runOnUiThread
+                            android.app.AlertDialog.Builder(a)
+                                .setTitle("Astra Plus • " + offer.basePlanId)
+                                .setMessage(
+                                    "Second encrypted backup slot • " +
+                                        price +
+                                        " per month. Renews automatically until cancelled in Google Play. No bundled Gemini usage.")
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Review in Play") { _, _ ->
+                                  val details =
+                                      BillingFlowParams.ProductDetailsParams.newBuilder()
+                                          .setProductDetails(p)
+                                          .setOfferToken(offer.offerToken)
+                                          .build()
+                                  val params =
+                                      BillingFlowParams.newBuilder()
+                                          .setObfuscatedAccountId(uid)
+                                          .setProductDetailsParamsList(listOf(details))
+                                          .build()
+                                  if (client.launchBillingFlow(a, params).responseCode != 0)
+                                      say("Play checkout unavailable")
+                                }
+                                .show()
+                          }
+                        }
+                    .setNegativeButton("Cancel", null)
+                    .show()
           }
         }
   }

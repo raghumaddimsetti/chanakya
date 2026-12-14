@@ -52,6 +52,9 @@ object Smart {
           RegexOption.IGNORE_CASE)
 
   fun parse(raw: String): Action.Smart? {
+    Astra8.route(raw)?.let {
+      return it
+    }
     CompanionV5.route(raw)?.let {
       return it
     }

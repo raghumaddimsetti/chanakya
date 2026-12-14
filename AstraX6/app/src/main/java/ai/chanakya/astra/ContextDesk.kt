@@ -19,19 +19,69 @@ class NoticeDesk : NotificationListenerService() {
     live = null
   }
 
+  private var announcer: android.speech.tts.TextToSpeech? = null
+  private var lastCall = -60000L
+
+  private fun announce8() {
+    val config = getSharedPreferences("settings", 0)
+    fun allowed() =
+        config.getBoolean("announce8", false) &&
+            !getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked &&
+            ContextDesk.mode(this) in listOf("Normal", "Driving") &&
+            getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_NORMAL
+    if (!allowed() || SystemClock.elapsedRealtime() - lastCall < 45000L) return
+    lastCall = SystemClock.elapsedRealtime()
+    announcer?.shutdown()
+    announcer =
+        android.speech.tts.TextToSpeech(this) { status ->
+          if (status == android.speech.tts.TextToSpeech.SUCCESS && allowed())
+              runCatching {
+                val title = currentCall() ?: return@runCatching
+                val engine = announcer ?: return@runCatching
+                val language =
+                    java.util.Locale.forLanguageTag(
+                        config.getString("language", "en-IN") ?: "en-IN")
+                val local =
+                    engine.voices.firstOrNull {
+                      !it.isNetworkConnectionRequired && it.locale.language == language.language
+                    } ?: return@runCatching
+                if (engine.setVoice(local) != android.speech.tts.TextToSpeech.SUCCESS)
+                    return@runCatching
+                val text =
+                    if (title.any { it.isDigit() } || Smart.sensitive(title))
+                        "Phone call. Check caller."
+                    else if (language.language == "te") "ఫోన్ కాల్. " + title
+                    else "Phone call. " + title
+                engine.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "call8")
+              }
+        }
+    Handler(mainLooper)
+        .postDelayed(
+            {
+              announcer?.shutdown()
+              announcer = null
+            },
+            9000)
+  }
+
   override fun onDestroy() {
+    announcer?.shutdown()
+    announcer = null
     if (live === this) live = null
     super.onDestroy()
   }
 
   override fun onNotificationPosted(s: android.service.notification.StatusBarNotification) {
     if (s.notification.category != android.app.Notification.CATEGORY_CALL ||
-        !getSharedPreferences("settings", 0).getBoolean("caller5", false))
+        (!getSharedPreferences("settings", 0).getBoolean("caller5", false) &&
+            !getSharedPreferences("settings", 0).getBoolean("announce8", false)))
         return
     runCatching {
       if (s.packageName !=
           getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage)
           return
+      announce8()
+      if (!getSharedPreferences("settings", 0).getBoolean("caller5", false)) return
       val manager = getSystemService(android.app.NotificationManager::class.java)
       if (!manager.areNotificationsEnabled()) return
       manager.createNotificationChannel(

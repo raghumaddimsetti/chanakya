@@ -1,0 +1,21 @@
+package ai.chanakya.astra
+fun main() {
+  check(Smart.parse("నా పుస్తకాలు")!!.who == "180")
+  check(Smart.parse("my business")!!.who == "181")
+  check(Smart.parse("routine Exam Prep")!!.body == "exam prep")
+  check(Smart.parse("office mode")!!.who == "191")
+  check(Smart.parse("call amma")!!.kind == "Call")
+  check(Astra8.stock(5, -3) == 2)
+  check(runCatching { Astra8.stock(1, -3) }.isFailure)
+  check(Astra8.profit(10000, 15400) == -5400L)
+  check(Astra8.matches("a".repeat(700) + "Polity revision", "polity").first().startsWith("§2"))
+  check(Astra8.matches("hello", "moon").isEmpty())
+  check(!Astra8.safe("contact sample@example.com or 9999999999").contains("@"))
+  check("1234" !in Astra8.safe("OTP 1234"))
+  check(Astra8.rubric("skills project increased education experience").isEmpty())
+  check(Astra8.delay(40) == 3000L)
+  check(Astra8.advice(2, 8, false, false).contains("missed"))
+  check(Guardian.assess("registration fee for job").startsWith("High"))
+  check(Guardian.assess("guaranteed returns").startsWith("High"))
+  println("17 V8 checks passed")
+}

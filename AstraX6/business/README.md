@@ -24,3 +24,11 @@ The app seals tasks, notes, project records, mission, habit timeline, budget and
 ## Verification
 
 Install requirements in an isolated environment. Run python -B -m unittest from this directory. Tests simulate Google responses and entitlement grants with temporary data. They do not make purchases or contact Google.
+
+## V8 pilot changes
+
+Authenticated accounts may request a referral code in Account → Invite & rewards. Acceptance is voluntary and limited to one inviter per account. Self-referral is rejected. The reward is a supporter badge, with no money or automatic paid access. Deleting an account removes associated invitations and referral relationships. Update privacy disclosures before enabling this service. Support feedback uses Android sharing, not an automatic support ticket.
+
+The Play adapter accepts monthly base plans named monthly, student, family or business on the existing astra_plus product when Play makes them available. All are single-account variants with the same second backup slot. There is no student status check, family seat management or team billing. Do not advertise eligibility or shared benefits. No plans have been provisioned.
+
+The dashboard shows accepted invitation count and up to 12 manually reconciled monthly INR payouts. Run python settlement.py YYYY-MM NET_INR on the configured service host to insert one monthly total. Duplicate months are rejected. No automatic revenue feed is connected. In the Docker image the command is available alongside service.py.

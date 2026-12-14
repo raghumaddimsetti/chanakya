@@ -1,6 +1,7 @@
 *
 !Dockerfile
 !service.py
+!settlement.py
 !requirements.txt
 !templates/
 !templates/dashboard.html

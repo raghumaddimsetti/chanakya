@@ -1,3 +1,28 @@
+# Chanakya Astra X 8.0 • Android pilot
+
+Update the supplied 7.0 test APK in place. Back up important records first. Do not uninstall the earlier test APK. This is a test channel, separate from Play and earlier Smart Desk builds. No subscription checkout runs in the pilot.
+
+## Explore the update
+
+Home → Command Centre opens the V8 tools. Use Try a command before enabling the microphone. Some private tools require Android device credentials.
+
+- **Voice and phone.** Try “my library”, “నా వ్యాపారం”, “Wi-Fi settings”, “study time”, “office mode”, “my finances”, and “family circle”. Experimental Telugu, English and Hindi switching needs Android 14+ and a compatible recognition service with language packs. Repeated recognition errors increase retry delays. Use configured Gemini Live for streaming conversations. Regular question answering still waits for the answer. Personal wake quality, speed, power consumption and effects of Android background restrictions need hardware tests.
+- **Routines.** Build a command with optional focus timer, mute or normal speech and one destination. Say “routine exam prep” after creating “exam prep”. Review the sequence before it runs. Office mode mutes standard assistant replies and opens Calendar. Return to Normal voice when done. Wi-Fi and Bluetooth open system settings.
+- **AI Twin.** Review a local suggestion based on recorded mistakes, due questions, battery and focus. Showing suggestions on Home is optional. It uses simple rules. No hidden profiling or predictive model is involved.
+- **Knowledge Library.** Authenticate, import an individual text file or text-based PDF, then give the encrypted copy a unique name. Up to 10 documents, 120,000 characters per copy. PDF text extraction requires Android 15+, a file under 25 MB and uses the first 80 pages. For scans try Vision. Keyword search stays local. Review up to four relevant excerpts before sending to configured AI to generate five practice MCQs or explain a topic. A compatible imported offline model can use a shorter excerpt. Check generated answers against the original. Redaction is a heuristic and can miss details.
+- **Screen Copilot.** Approve capture in Android, switch to your target and return for a preview. Select translation, debugging, form help, scam review or next-step guidance. Inspect the image before sending. Protected screens may be blank. It cannot operate other apps automatically.
+- **Business.** Record sales and costs, maintain customer labels, adjust inventory manually, review recorded monthly net, export simple invoice PDFs and create calendar reminders. Stock is not automatically reconciled with sales. No tax calculation, bank feed or automated payment collection. Marketing drafts need configured AI.
+- **Personal finance and career.** Add income, goals and subscription records. Expenses are recorded separately. Budget warnings appear in My money. Reminder alerts depend on saving in Calendar. Practice interview answers, optionally share redacted text for AI feedback and save reports. Résumé checks use keyword coverage only. Live voice needs Gemini access.
+- **Family and calls.** Preview one-off reminders or budget invitations before choosing a recipient. Location sharing uses one approximate fix, not continuous tracking. Large controls are available in Family circle. Call notes are manual. Optional announcement reads an unverified default dialer notification title when unlocked in Normal or Driving mode. Unknown or numeric labels may receive a generic announcement. It needs Android notification access and local speech. It cannot verify caller identity, answer or record calls.
+- **Avatar and privacy.** Choose the animated face or waveform. The face moves with assistant state, without phoneme tracking or 3D rendering. Permission history records up to 30 Android runtime permission prompt results after enabling. It is not a complete sensor access log. Support shows local app exit reasons on Android 11+ and offers user-controlled feedback sharing.
+- **Accounts.** Encrypted backup now includes business data, goals, interview reports and routines. It excludes document copies and call notes. Consider customer privacy before backing up. Exported PDFs and text are unencrypted. Additional accounts and Play features require deployment. The AAB has no configured origin and is unsigned. Rebuild it with your HTTPS origin before signing.
+
+## Pilot tests
+
+Use fictitious records. Test permission denial, screen lock, microphone stop, wrong backup password, backup before replacement, duplicate document names, sample invoice totals, call announcement opt-out and cancellation of all sharing flows. Real device tests, Google sign-in, purchase tests, and commercial release review remain required.
+
+## Previous release notes
+
 # Chanakya Astra X 7.0 • Business pilot
 
 This APK installs beside 6.0 as ai.chanakya.astra.business.testdrive. Keep the original app. Application storage and signing keys differ and there is no automatic migration. Test only with non-sensitive sample data. There is no subscription checkout in the standalone test APK.

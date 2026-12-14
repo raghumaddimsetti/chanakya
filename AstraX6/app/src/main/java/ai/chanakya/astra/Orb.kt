@@ -35,6 +35,7 @@ class Orb(context: Context) : View(context) {
       )
   private val glow = RadialGradient(0f, 0f, 119f, 0x773576ff, 0x003576ff, Shader.TileMode.CLAMP)
   var offline = false
+  var avatar = false
   var golden = false
   var phase = VoicePhase.OFF
     set(value) {
@@ -110,16 +111,27 @@ class Orb(context: Context) : View(context) {
     ink.strokeCap = Paint.Cap.ROUND
     ink.strokeWidth = 4f
     ink.color = Color.WHITE
-    for (i in -3..3) {
-      val amp =
-          when (phase) {
-            VoicePhase.LISTENING -> 2f + 12f * VoiceService.level
-            VoicePhase.SPEAKING -> 9f
-            else -> 2f
-          }
-      val h = 4f + (3 - abs(i)) * 4 + amp * (1 + sin(t * 4 + i * 2))
-      c.drawLine(i * 8f, -h, i * 8f, h, ink)
-    }
+    if (avatar) {
+      ink.style = Paint.Style.FILL
+      val blink = if (moving && t % 4.5f < .15f) 1f else 8f
+      for (x in listOf(-20f, 20f)) c.drawOval(x - 4f, -12f - blink, x + 4f, -12f + blink, ink)
+      val size = if (phase == VoicePhase.SPEAKING) 6f + 5f * sin(t * 12) else 0f
+      if (size > 0) c.drawOval(-11f, 18f - size, 11f, 18f + size, ink)
+      else {
+        ink.style = Paint.Style.STROKE
+        c.drawArc(-17f, 2f, 17f, 24f, 20f, 140f, false, ink)
+      }
+    } else
+        for (i in -3..3) {
+          val amp =
+              when (phase) {
+                VoicePhase.LISTENING -> 2f + 12f * VoiceService.level
+                VoicePhase.SPEAKING -> 9f
+                else -> 2f
+              }
+          val h = 4f + (3 - abs(i)) * 4 + amp * (1 + sin(t * 4 + i * 2))
+          c.drawLine(i * 8f, -h, i * 8f, h, ink)
+        }
     if (moving && isShown()) postInvalidateDelayed(33)
   }
 }

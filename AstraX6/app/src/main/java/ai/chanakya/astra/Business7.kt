@@ -27,7 +27,18 @@ class Business7(private val a: Activity) {
     get() = prefs.getString("uid", "").orEmpty()
 
   private val fields =
-      listOf("tasks", "notes", "expenses", "budget6", "mission_v3", "journal6", "project_book")
+      listOf(
+          "tasks",
+          "notes",
+          "expenses",
+          "budget6",
+          "mission_v3",
+          "journal6",
+          "project_book",
+          "shop8",
+          "finance8",
+          "career8",
+          "flows8")
   private var dialog: AlertDialog? = null
   private var closed = false
   private var pending: String? = null
@@ -215,7 +226,8 @@ class Business7(private val a: Activity) {
             "Delete cloud backups",
             "Sign out",
             "Delete cloud account",
-            "Encrypted file backup")) {
+            "Encrypted file backup",
+            "Invite & rewards")) {
           when (it) {
             0 -> backup(false, "main")
             1 -> backup(true, "main")
@@ -259,8 +271,41 @@ class Business7(private val a: Activity) {
                       }
                     }
             7 -> backup(false, "file")
+            8 -> rewards8()
           }
         }
+  }
+
+  private fun rewards8() {
+    work({ post("invite") }) { r ->
+      val code = r.getString("code")
+      val count = r.getInt("count")
+      choose(
+          "Invite code   " +
+              code +
+              "\nAccepted • " +
+              count +
+              "\n" +
+              if (count > 0) "Community supporter badge unlocked"
+              else "Earn a supporter badge after one accepted invitation.",
+          listOf("Share invite", "Apply one invite code")) {
+            if (it == 0)
+                a.startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND)
+                            .setType("text/plain")
+                            .putExtra(
+                                Intent.EXTRA_TEXT,
+                                "Join me on Chanakya Astra X. Invitation code " + code),
+                        "Share invite"))
+            else
+                ask("Friend’s invitation code") { v ->
+                  work({ post("redeem", JSONObject().put("code", v.trim())) }) {
+                    message("Invite accepted")
+                  }
+                }
+          }
+    }
   }
 
   private fun configure() {
@@ -295,7 +340,7 @@ class Business7(private val a: Activity) {
     val title =
         if (restore) "Enter backup passphrase"
         else
-            "Tasks, notes, expenses, budget, mission, timeline and projects. Replaces the selected snapshot. Use 12+ characters. Lost passwords cannot be reset."
+            "Tasks, notes, expenses, budget, mission, timeline, projects, business, income, career and routines. Excludes library and call notes. Replaces the selected snapshot. Use 12+ characters. Lost passwords cannot be reset."
     ask(title, true) { pass ->
       if (pass.length < 12) {
         message("Use at least 12 characters")
