@@ -13,11 +13,12 @@ dependencies {
 android {
  flavorDimensions += "channel"
  productFlavors {
-  create("testdrive") { dimension="channel"; applicationIdSuffix=".testdrive" }
+  create("pilot") { dimension="channel"; applicationIdSuffix=".testdrive" }
   create("play") {
     dimension="channel"
     resValue("string","account_origin",providers.gradleProperty("astraOrigin").orElse("").get())
   }
  }
 }
+android.sourceSets.getByName("pilot").java.srcDir("src/testdrive/java")
 dependencies { add("playImplementation","com.android.billingclient:billing:8.0.0") }

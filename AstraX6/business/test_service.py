@@ -53,3 +53,27 @@ class Business(unittest.TestCase):
     def test_logout(self):
         self.api('logout')
         self.assertEqual(self.api('event',event='home').status_code,401)
+
+class PlayVerification(unittest.TestCase):
+    @patch('service.google.auth.default',return_value=(object(),None))
+    @patch('service.AuthorizedSession')
+    def test_purchase_binding_and_ack(self,client,credentials):
+        session=client.return_value.__enter__.return_value
+        response=session.get.return_value
+        response.status_code=200
+        payload=dict(subscriptionState="SUBSCRIPTION_STATE_ACTIVE",
+                     externalAccountIdentifiers={"obfuscatedExternalAccountId":"correct"},
+                     acknowledgementState="ACKNOWLEDGEMENT_STATE_PENDING",
+                     lineItems=[dict(productId="astra_plus",expiryTime="2099-01-01T00:00:00Z")])
+        response.json.return_value=payload
+        from werkzeug.exceptions import Forbidden
+        with self.assertRaises(Forbidden):
+            s.verify_play("example","different")
+        session.post.assert_not_called()
+        self.assertGreater(s.verify_play("example","correct"),s.now())
+        session.post.assert_called_once()
+        payload["subscriptionState"]="SUBSCRIPTION_STATE_EXPIRED"
+        self.assertEqual(s.verify_play("example","correct"),0)
+        payload["subscriptionState"]="SUBSCRIPTION_STATE_ACTIVE"
+        payload["lineItems"][0]["productId"]="unknown"
+        self.assertEqual(s.verify_play("example","correct"),0)

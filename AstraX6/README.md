@@ -6,7 +6,7 @@ Open Profile → Account and confirm the phone lock. Start by adding a sample ta
 
 The cloud pilot is disabled until configured. See [business setup](business/README.md) for Google browser sign-in, account-linked encrypted backup, optional aggregate usage counts, the protected founder dashboard, Play subscription setup and remaining release checks. The Play flavor needs a trusted production origin and your own upload key. The server and app contain no provisioned accounts. No Play listing has been submitted.
 
-The test APK was assembled with SDK 35 tooling. Kotlin tests include encrypted round trips, wrong passphrase handling and modified data rejection. The Play-specific Kotlin adapter was compiled separately with Billing 8 and a generated-resource stub. Full Play packaging, live sign-in, hosting and billing require integration testing. The administrator preview file uses synthetic numbers.
+The test APK was assembled with SDK 35 tooling. Kotlin tests include encrypted round trips, wrong passphrase handling and modified data rejection. The Play release bundle also built with Gradle 8.9. The unsigned evaluation AAB has no account origin. Rebuild with your deployed server origin and sign with your upload key. Live sign-in, hosting and billing require integration testing. The administrator preview file uses synthetic numbers.
 
 ## Previous version notes
 
