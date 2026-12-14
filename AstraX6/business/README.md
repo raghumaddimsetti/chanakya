@@ -1,0 +1,26 @@
+# Business service · private pilot
+
+This is separate from the single-user AI relay in ../server. The test APK supports encrypted files independently. Do not put server secrets, Play credentials or a signing key into this repository, an APK or a chat.
+
+## Account setup
+
+1. Use a dedicated HTTPS domain. Create a Google OAuth web client with the exact redirect URI https://YOUR-DOMAIN/callback. Set the consent screen and test users. The service requests only openid. Account IDs use a hash of the provider subject. The browser displays a one-use three-minute pairing code. App sessions last seven days. A new sign-in creates another session.
+2. Provide PUBLIC_ORIGIN (your HTTPS origin, no path), GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, COOKIE_SECRET (random, 32 or more characters) and ADMIN_PASSWORD (random, at least 24 characters) through a private deployment secret manager. Use ASTRA_DB for a persistent SQLite file. Keep the database and server backups private. SQLite 3.38+ and Python 3.12 are recommended.
+3. Build the included Dockerfile and mount a persistent volume at /data writable by UID 12001. Terminate TLS, cap bodies at 4 MiB, rate-limit login, pairing, backup and admin routes and suppress request headers, bodies and callback queries in logs. Restrict /admin to a private network with a separate identity gate before use. A single process with four threads is intended for private tests.
+4. Open /admin with username founder and the configured password. Counts come from the live database. No user records, message text, payment tokens or backup contents are displayed. Usage is off by default. The service counts distinct opted-in accounts per tab and UTC day. Old rows are pruned on later events. Daily scheduled pruning and monitoring are needed before public deployment.
+5. In the test app, open Profile → Account → Set trusted HTTPS server. Use your own domain only. Select Google sign-in, complete it in the browser, return to Account and enter the one-time code. Never send the code to another person. Test account deletion, opt-out and sign-out before inviting anyone.
+
+## Backups
+
+The app seals tasks, notes, project records, mission, habit timeline, budget and expenses with AES-GCM and a passphrase-derived key before file export or upload. The server cannot reset a lost passphrase. Use a long unique passphrase. The payload limit is under 3.9 MB encoded. Restore replaces one category at a time. Contacts, credentials, wake audio, raw messages, AI history, personal memories and device preferences are excluded. Local records remain on sign-out. On a shared phone erase local data before switching users. Account deletion removes account rows, cloud snapshots and usage data. It does not cancel Play subscriptions or erase exported files.
+
+## Play release work
+
+- The package ai.chanakya.astra.business is proposed. Check availability first. If changed, update service.py and app/build.gradle.kts together. The side-loaded test package ends in .testdrive and cannot purchase. The Play manifest excludes SMS and call-log access. Review all foreground services, notification access, overlay permissions, microphone use, data safety and native library compatibility before submission.
+- Use Play Console to create subscription astra_plus with auto-renewing monthly base plan monthly. Set actual regions, pricing and terms there. Plus adds a second encrypted cloud snapshot. Existing snapshots remain downloadable after expiry. AI usage is separate. No price is hardcoded. Grant the backend workload identity the necessary Android Publisher permissions for this app via Google application default credentials.
+- Use a dedicated upload key you control. Build an unsigned AAB with ./gradlew :app:bundlePlayRelease -PastraOrigin=https://YOUR-DOMAIN then sign using your release pipeline. Check the current target SDK and billing library requirements before uploading. Test first on a Play internal track with licensed test accounts. Confirm sign-in, purchase, pending payment, cancellation, restore, refunds and acknowledgement. Restore purchases refreshes the server record. This prototype has no real-time developer notifications or automated refund reconciliation. An early revocation can leave stale access until verification or recorded expiry. Implement lifecycle reconciliation before charging customers.
+- Prepare a public privacy policy and external account deletion process, listing, screenshots, content ratings, support contact and reviewer access. No public listing, release signing, hosting, purchase or submission is performed here.
+
+## Verification
+
+Install requirements in an isolated environment. Run python -B -m unittest from this directory. Tests simulate Google responses and entitlement grants with temporary data. They do not make purchases or contact Google.

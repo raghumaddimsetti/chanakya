@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!service.py
+!requirements.txt
+!templates/
+!templates/dashboard.html

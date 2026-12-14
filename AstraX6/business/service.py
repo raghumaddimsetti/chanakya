@@ -1,0 +1,176 @@
+"""Astra account service. Run behind HTTPS with a persistent database volume."""
+import os, sqlite3, secrets, time, hashlib, hmac, base64
+from datetime import datetime, timezone
+from urllib.parse import urlencode, quote
+from contextlib import closing
+from flask import Flask, request, abort, session, redirect, render_template
+import requests
+from google.oauth2 import id_token
+from google.auth.transport.requests import Request, AuthorizedSession
+import google.auth
+
+app = Flask(__name__)
+app.config.update(SECRET_KEY=os.environ['COOKIE_SECRET'], SESSION_COOKIE_SECURE=True,
+                  SESSION_COOKIE_SAMESITE='Lax', MAX_CONTENT_LENGTH=4*1024*1024)
+assert len(app.secret_key) >= 32
+ORIGIN=os.environ["PUBLIC_ORIGIN"].rstrip("/")
+if not ORIGIN.startswith("https://"):
+    raise ValueError("HTTPS required")
+CALLBACK=ORIGIN+"/callback"
+PACKAGE="ai.chanakya.astra.business"
+PRODUCT="astra_plus"
+def db():
+    return sqlite3.connect(os.getenv('ASTRA_DB','accounts.db'), timeout=10)
+with closing(db()) as c:
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS users(uid TEXT PRIMARY KEY, joined INTEGER);
+    CREATE TABLE IF NOT EXISTS auth(digest TEXT PRIMARY KEY, uid TEXT, kind TEXT, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS backup(uid TEXT,slot TEXT, payload TEXT, updated INTEGER,PRIMARY KEY(uid,slot));
+    CREATE TABLE IF NOT EXISTS metrics(uid TEXT, day TEXT, event TEXT, PRIMARY KEY(uid,day,event));
+    CREATE TABLE IF NOT EXISTS plans(uid TEXT PRIMARY KEY, purchase TEXT UNIQUE, expires INTEGER);
+    """)
+def now():
+    return int(time.time())
+def digest(s):
+    return hashlib.sha256(s.encode()).hexdigest()
+@app.after_request
+def secure(r):
+    r.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+                      'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+                      'X-Content-Type-Options':'nosniff'})
+    return r
+@app.get('/login')
+def login():
+    session.clear()
+    session.update(state=secrets.token_urlsafe(),nonce=secrets.token_urlsafe(),time=now())
+    return redirect('https://accounts.google.com/o/oauth2/v2/auth?'+urlencode(dict(
+        client_id=os.environ['GOOGLE_CLIENT_ID'],redirect_uri=CALLBACK,response_type='code',
+        scope='openid',nonce=session['nonce'],state=session['state'],prompt='select_account')))
+@app.get('/callback')
+def callback():
+    if not session.get('state') or request.args.get('state')!=session['state'] or now()-session['time']>600:
+        abort(403)
+    nonce=session['nonce']
+    session.clear()
+    client=os.environ['GOOGLE_CLIENT_ID']
+    try:
+        r=requests.post('https://oauth2.googleapis.com/token',data=dict(code=request.args['code'],
+            client_id=client,client_secret=os.environ['GOOGLE_CLIENT_SECRET'],redirect_uri=CALLBACK,
+            grant_type='authorization_code'),timeout=10)
+        r.raise_for_status()
+        claims=id_token.verify_oauth2_token(r.json()['id_token'], Request(), client)
+        if claims['nonce']!=nonce:
+            abort(403)
+        uid=digest("astra-user-v1:"+claims['sub'])
+    except (ValueError,KeyError,requests.RequestException):
+        abort(401)
+    code=secrets.token_hex(10)
+    with closing(db()) as c,c:
+        c.execute("delete from auth where expires<=?",(now(),))
+        c.execute("insert or ignore into users values(?,?)",(uid,now()))
+        c.execute("insert into auth values(?,?,?,?)",(digest(code),uid,"pair",now()+180))
+    return "<meta name=viewport content='width=device-width'><h2>Chanakya Astra X</h2>Enter this code only in your own app within three minutes.<h2>"+code+"</h2>Do not share it with anyone."
+def verify_play(token,uid):
+    creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/androidpublisher'])
+    base='https://androidpublisher.googleapis.com/androidpublisher/v3/applications/'+PACKAGE+'/purchases/'
+    tok=quote(token,safe='')
+    with AuthorizedSession(creds) as http:
+        r=http.get(base+"subscriptionsv2/tokens/"+tok,timeout=10)
+        if r.status_code!=200:
+            abort(400)
+        data=r.json()
+        if data.get("externalAccountIdentifiers",{}).get("obfuscatedExternalAccountId")!=uid:
+            abort(403)
+        if data.get('subscriptionState') not in ('SUBSCRIPTION_STATE_ACTIVE','SUBSCRIPTION_STATE_IN_GRACE_PERIOD','SUBSCRIPTION_STATE_CANCELED'):
+            return 0
+        expiry=max((int(datetime.fromisoformat(item["expiryTime"].replace("Z","+00:00")).timestamp())
+                    for item in data["lineItems"] if item["productId"]==PRODUCT),default=0)
+        if expiry<=now():
+            return 0
+        if data.get('acknowledgementState')=='ACKNOWLEDGEMENT_STATE_PENDING':
+            ack=http.post(base+'subscriptions/'+PRODUCT+'/tokens/'+tok+':acknowledge',json={},timeout=10)
+            if not ack.ok:
+                abort(503)
+        return expiry
+@app.post('/api/<op>')
+def api(op):
+    data=request.get_json()
+    if not isinstance(data,dict):
+        abort(400)
+    with closing(db()) as c,c:
+        if op=='pair':
+            code=str(data.get('code',''))
+            user=c.execute("delete from auth where digest=? and kind='pair' and expires>? returning uid",(digest(code),now())).fetchone()
+            if not user:
+                abort(401)
+            token=secrets.token_urlsafe(32)
+            c.execute("insert into auth values(?,?,?,?)",(digest(token),user[0],"app",now()+7*86400))
+            return dict(token=token,uid=user[0])
+        header=request.headers.get("Authorization","")
+        if not header.startswith("Bearer "):
+            abort(401)
+        key=digest(header[7:])
+        row=c.execute("select uid from auth where digest=? and kind='app' and expires>?",(key,now())).fetchone()
+        if not row:
+            abort(401)
+        uid=row[0]
+        slot=data.get("slot","main")
+        if slot not in ("main","extra"):
+            abort(400)
+        if op=='logout':
+            c.execute("delete from auth where digest=?",(key,))
+        elif op=='delete':
+            for table in ('auth','backup','metrics','plans','users'):
+                c.execute("delete from "+table+" where uid=?",(uid,))
+        elif op=='backup':
+            if slot=="extra" and not c.execute("select 1 from plans where uid=? and expires>?",(uid,now())).fetchone():
+                abort(403)
+            payload=data.get('payload')
+            try:
+                valid=isinstance(payload,str) and len(base64.b64decode(payload,validate=True))>=48
+            except ValueError:
+                valid=False
+            if not valid:
+                abort(400)
+            c.execute("insert or replace into backup values(?,?,?,?)",(uid,slot,payload,now()))
+        elif op=='restore':
+            row=c.execute("select payload from backup where uid=? and slot=?",(uid,slot)).fetchone()
+            if not row:
+                abort(404)
+            return dict(payload=row[0])
+        elif op=='erase':
+            c.execute("delete from backup where uid=?",(uid,))
+        elif op=='event':
+            event=data.get('event')
+            if event not in ['home','chat','create','life','profile']:
+                abort(400)
+            day=datetime.now(timezone.utc).date().isoformat()
+            c.execute("delete from metrics where day<date('now','-29 days')")
+            c.execute("insert or ignore into metrics values(?,?,?)",(uid,day,event))
+        elif op=='optout':
+            c.execute("delete from metrics where uid=?",(uid,))
+        elif op=='verify':
+            token=data.get('purchase')
+            if not isinstance(token,str) or not 8<len(token)<4096:
+                abort(400)
+            expiry=verify_play(token,uid)
+            if expiry:
+                c.execute("insert into plans values(?,?,?) on conflict(uid) do update set purchase=excluded.purchase,expires=excluded.expires",(uid,digest(token),expiry))
+            else:
+                c.execute("delete from plans where uid=? and purchase=?",(uid,digest(token)))
+            return dict(active=expiry>now(),expires=expiry)
+        else:
+            abort(404)
+        return dict(ok=True)
+@app.get('/admin')
+def dashboard():
+    a=request.authorization
+    secret=os.environ.get("ADMIN_PASSWORD","")
+    if not a or a.type!='basic' or a.username!='founder' or len(secret)<24 or not hmac.compare_digest((a.password or '').encode(),secret.encode()):
+        return "Founder access required",401,{"WWW-Authenticate":'Basic realm="Astra"'}
+    with closing(db()) as c:
+        def count(sql):
+            return c.execute(sql).fetchone()[0]
+        values=[count(q) for q in ["select count(*) from users","select count(distinct uid) from metrics where day=date('now')","select count(*) from plans where expires>unixepoch()","select count(*) from backup"]]
+        totals=c.execute("select event,count(distinct uid) from metrics where day>=date('now','-6 days') group by event order by 2 desc").fetchall()
+    return render_template("dashboard.html",values=values,totals=totals,peak=max([1]+[r[1] for r in totals]))

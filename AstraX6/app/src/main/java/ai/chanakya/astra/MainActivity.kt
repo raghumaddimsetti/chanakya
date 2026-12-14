@@ -13,6 +13,7 @@ import android.widget.*
 import org.json.JSONArray
 
 class MainActivity : Activity() {
+  private val business7 by lazy { Business7(this) }
   private val prefs by lazy { getSharedPreferences("settings", 0) }
   private val codes =
       arrayOf(
@@ -127,6 +128,7 @@ class MainActivity : Activity() {
   }
 
   override fun onStop() {
+    business7.hide()
     privateDialog?.dismiss()
     expenses.close()
     GeminiLive.observer = null
@@ -143,6 +145,7 @@ class MainActivity : Activity() {
   }
 
   override fun onDestroy() {
+    business7.close()
     timer?.cancel()
     super.onDestroy()
   }
@@ -207,6 +210,7 @@ class MainActivity : Activity() {
   }
 
   private fun render(index: Int) {
+    business7.visit(index)
     page = index
     if (Build.VERSION.SDK_INT >= 30)
         window.insetsController?.setSystemBarsAppearance(if (themeId == 5) 24 else 0, 24)
@@ -297,7 +301,7 @@ class MainActivity : Activity() {
       }
       label("ASTRA X   /   PERSONAL INTELLIGENCE", 10, blue, true).letterSpacing = .13f
     } else {
-      val back = label("‹    CHANAKYA     /     ASTRA X    6", 12, blue)
+      val back = label("‹    CHANAKYA     /     ASTRA X    7", 12, blue)
       back.minimumHeight = dp(44)
       back.gravity = Gravity.CENTER_VERTICAL
       back.setOnClickListener { render(0) }
@@ -691,6 +695,7 @@ class MainActivity : Activity() {
 
   private fun settings() {
     label("Profile", 27)
+    button("Account   •   Sign in, backup & Plus") { Advanced.unlock(this, 170) }
     body.addView(row(tile("Privacy Centre") { render(20) }, tile("Voice & modes") { render(17) }))
     label(prefs.getString("displayName", "").orEmpty().ifBlank { "Your Chanakya" }, 20, blue)
     button("Name on Home") {
@@ -1105,6 +1110,14 @@ class MainActivity : Activity() {
 
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode == 171 || requestCode == 172) {
+      business7.result(requestCode, if (resultCode == RESULT_OK) data?.data else null)
+      return
+    }
+    if (requestCode == 170) {
+      if (resultCode == RESULT_OK) business7.menu()
+      return
+    }
     if (requestCode in 160..164) {
       if (resultCode == RESULT_OK)
           runCatching {
@@ -2660,6 +2673,10 @@ class MainActivity : Activity() {
   }
 
   private fun phoneAccess(sms: Boolean) {
+    if (packageName == "ai.chanakya.astra.business") {
+      phoneDesk.open(sms)
+      return
+    }
     val permission = if (sms) Manifest.permission.READ_SMS else Manifest.permission.READ_CALL_LOG
     val code = if (sms) 112 else 111
     AlertDialog.Builder(this)

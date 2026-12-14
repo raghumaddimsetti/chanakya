@@ -1,0 +1,388 @@
+package ai.chanakya.astra
+
+import android.app.*
+import android.content.Intent
+import android.net.Uri
+import android.widget.*
+import javax.net.ssl.HttpsURLConnection
+import org.json.JSONObject
+
+class Business7(private val a: Activity) {
+  private val prefs = a.getSharedPreferences("business7", 0)
+  private val store by lazy {
+    Store7(a) { purchase ->
+      val id = uid
+      work({ post("verify", JSONObject().put("purchase", purchase)) }) { r ->
+        if (id == uid)
+            message(
+                if (r.optBoolean("active")) "Plus verified. Your second backup slot is available."
+                else "No active subscription.")
+      }
+    }
+  }
+  private val origin
+    get() = store.origin.ifBlank { prefs.getString("server", "").orEmpty() }
+
+  private val uid
+    get() = prefs.getString("uid", "").orEmpty()
+
+  private val fields =
+      listOf("tasks", "notes", "expenses", "budget6", "mission_v3", "journal6", "project_book")
+  private var dialog: AlertDialog? = null
+  private var closed = false
+  private var pending: String? = null
+  private val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+  fun close() {
+    closed = true
+    dialog?.dismiss()
+    store.close()
+    executor.shutdown()
+  }
+
+  fun hide() {
+    dialog?.dismiss()
+  }
+
+  private fun message(s: String) {
+    if (!closed) Toast.makeText(a, s, Toast.LENGTH_LONG).show()
+  }
+
+  private fun choose(title: String, options: List<String>, click: (Int) -> Unit) {
+    if (closed) return
+    dialog =
+        AlertDialog.Builder(a)
+            .setTitle(title)
+            .setItems(options.toTypedArray()) { _, i -> click(i) }
+            .setNegativeButton("Close", null)
+            .show()
+  }
+
+  private fun ask(title: String, secret: Boolean = false, callback: (String) -> Unit) {
+    val field =
+        EditText(a).apply {
+          isSaveEnabled = false
+          importantForAutofill = 8
+          if (secret) inputType = 129
+        }
+    dialog =
+        AlertDialog.Builder(a)
+            .setTitle(title)
+            .setView(field)
+            .setPositiveButton("Continue") { _, _ ->
+              val text = field.text.toString()
+              field.text.clear()
+              if (text.isNotBlank()) callback(text)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+  }
+
+  private fun <T> work(job: () -> T, done: (T) -> Unit) {
+    if (closed) return
+    message("Working…")
+    executor.execute {
+      val result = runCatching { job() }
+      a.runOnUiThread {
+        if (!closed &&
+            !a.isFinishing &&
+            !a.getSystemService(KeyguardManager::class.java).isDeviceLocked)
+            result.fold(done) { e ->
+              message(
+                  when (e.message) {
+                    "401" -> "Code or session expired. Sign in again."
+                    "404" -> "Backup not found."
+                    "403" -> "Verify your Plus subscription first."
+                    "empty" -> "Create a task or note before backing up."
+                    "413" -> "Backup exceeds the server limit."
+                    else -> "Could not complete. Check connection, server or passphrase."
+                  })
+            }
+      }
+    }
+  }
+
+  private fun post(op: String, body: JSONObject = JSONObject()): JSONObject {
+    val target = Backup7.origin(origin)
+    val c = java.net.URL(target + "/api/" + op).openConnection() as HttpsURLConnection
+    try {
+      c.instanceFollowRedirects = false
+      c.connectTimeout = 8000
+      c.readTimeout = 25000
+      c.requestMethod = "POST"
+      c.doOutput = true
+      c.setRequestProperty("Content-Type", "application/json")
+      if (op != "pair") {
+        val session = JSONObject(Vault.get(a, "account7") ?: error("401"))
+        check(session.getString("origin") == target && session.getString("uid") == uid)
+        c.setRequestProperty("Authorization", "Bearer " + session.getString("token"))
+      }
+      c.outputStream.use { it.write(body.toString().toByteArray()) }
+      check(c.responseCode == 200) { c.responseCode.toString() }
+      return JSONObject(
+          c.inputStream.bufferedReader().use { reader ->
+            val buf = CharArray(8192)
+            val out = StringBuilder()
+            while (true) {
+              val n = reader.read(buf)
+              if (n < 0) break
+              check(out.length + n <= 5000000)
+              out.append(buf, 0, n)
+            }
+            out.toString()
+          })
+    } finally {
+      c.disconnect()
+    }
+  }
+
+  fun visit(index: Int) {
+    if (!prefs.getBoolean("analytics", false) || uid.isBlank() || closed) return
+    val event =
+        mapOf(0 to "home", 8 to "chat", 12 to "create", 19 to "life", 2 to "profile")[index]
+            ?: return
+    val day = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toEpochDay()
+    if (prefs.getLong(event, -1) == day) return
+    executor.execute {
+      runCatching {
+        if (prefs.getBoolean("analytics", false)) {
+          post("event", JSONObject().put("event", event))
+          prefs.edit().putLong(event, day).apply()
+        }
+      }
+    }
+  }
+
+  private fun browser(s: String) {
+    runCatching { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s))) }
+        .onFailure { message("Browser unavailable") }
+  }
+
+  fun menu() {
+    if (uid.isEmpty()) {
+      val options = mutableListOf("Encrypted file backup", "Restore encrypted file")
+      if (origin.isNotEmpty())
+          options.addAll(listOf("Google sign-in in browser", "Enter login code"))
+      if (store.origin.isEmpty()) options.add("Set trusted HTTPS server")
+      choose(
+          if (origin.isBlank()) "Local mode • no account server configured"
+          else "Account • " + origin,
+          options) {
+            when (it) {
+              0 -> backup(false, "file")
+              1 ->
+                  runCatching {
+                        a.startActivityForResult(
+                            Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                .addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("*/*"),
+                            172)
+                      }
+                      .onFailure { message("File picker unavailable") }
+              2 -> if (origin.isNotBlank()) browser(origin + "/login") else configure()
+              3 -> {
+                val target = origin
+                ask("Code from your server • valid 3 minutes", true) { code ->
+                  work({ post("pair", JSONObject().put("code", code.trim())) }) { data ->
+                    if (origin == target)
+                        runCatching {
+                              val user = data.getString("uid")
+                              Vault.put(a, "account7", data.put("origin", target).toString())
+                              prefs
+                                  .edit()
+                                  .putString("uid", user)
+                                  .putBoolean("analytics", false)
+                                  .apply()
+                              menu()
+                            }
+                            .onFailure { message("Account storage unavailable") }
+                  }
+                }
+              }
+              else -> configure()
+            }
+          }
+      return
+    }
+    val enabled = prefs.getBoolean("analytics", false)
+    choose(
+        "Account   •   " + uid.take(8),
+        listOf(
+            "Back up to cloud",
+            "Restore cloud backup",
+            "Astra Plus • second backup",
+            "Usage analytics • " + if (enabled) "On" else "Off",
+            "Delete cloud backups",
+            "Sign out",
+            "Delete cloud account",
+            "Encrypted file backup")) {
+          when (it) {
+            0 -> backup(false, "main")
+            1 -> backup(true, "main")
+            2 ->
+                choose(
+                    "Plus • monthly, billed through Play",
+                    listOf(
+                        "View subscription",
+                        "Restore purchases",
+                        "Manage in Google Play",
+                        "Save second backup",
+                        "Restore second backup")) {
+                      when (it) {
+                        0,
+                        1 -> store.start(uid, it == 0)
+                        2 -> browser("https://play.google.com/store/account/subscriptions")
+                        3 -> backup(false, "extra")
+                        else -> backup(true, "extra")
+                      }
+                    }
+            3 ->
+                choose(
+                    "Send account-linked tab names and UTC days only. Turn off to stop collection and request deletion.",
+                    listOf(if (enabled) "Stop and erase" else "Enable")) {
+                      prefs.edit().putBoolean("analytics", !enabled).apply()
+                      if (enabled) work({ post("optout") }) { message("Usage data erased") }
+                      else message("Analytics enabled")
+                    }
+            4 ->
+                choose("Delete both cloud snapshots?", listOf("Delete")) {
+                  work({ post("erase") }) { message("Backups deleted") }
+                }
+            5 -> logout()
+            6 ->
+                choose(
+                    "Erase account, analytics and backups? Local records remain. Cancel Play renewal separately.",
+                    listOf("Erase cloud account")) {
+                      work({ post("delete") }) {
+                        clear()
+                        message("Cloud account removed")
+                      }
+                    }
+            7 -> backup(false, "file")
+          }
+        }
+  }
+
+  private fun configure() {
+    ask("Your trusted account server • HTTPS origin only") { s ->
+      runCatching {
+            val base = Backup7.origin(s)
+            prefs.edit().putString("server", base).apply()
+            menu()
+          }
+          .onFailure { message("Enter an HTTPS origin without a path") }
+    }
+  }
+
+  private fun clear() {
+    Vault.remove(a, "account7")
+    prefs.edit().clear().apply()
+  }
+
+  private fun logout() {
+    executor.execute {
+      val ok = runCatching { post("logout") }.isSuccess
+      a.runOnUiThread {
+        clear()
+        message(
+            if (ok) "Signed out"
+            else "Signed out locally. Server session expires within seven days.")
+      }
+    }
+  }
+
+  private fun backup(restore: Boolean, slot: String, file: String? = null) {
+    val title =
+        if (restore) "Enter backup passphrase"
+        else
+            "Tasks, notes, expenses, budget, mission, timeline and projects. Replaces the selected snapshot. Use 12+ characters. Lost passwords cannot be reset."
+    ask(title, true) { pass ->
+      if (pass.length < 12) {
+        message("Use at least 12 characters")
+        return@ask
+      }
+      if (restore) {
+        work({
+          val encrypted =
+              file ?: post("restore", JSONObject().put("slot", slot)).getString("payload")
+          val data = JSONObject(Backup7.open(encrypted, pass.toCharArray()))
+          check(data.getInt("version") == 1)
+          data
+        }) { data ->
+          val available = fields.filter { data.has(it) }
+          if (available.isEmpty()) message("No records")
+          else
+              choose("Select one category to replace", available) { i ->
+                val key = available[i]
+                choose("Overwrite existing " + key + " on this phone?", listOf("Restore")) {
+                  runCatching { Vault.put(a, key, data.getString(key)) }
+                      .onSuccess { message("Restored " + key) }
+                      .onFailure { message("Restore failed") }
+                }
+              }
+        }
+      } else
+          ask("Confirm passphrase", true) { repeat ->
+            if (pass != repeat) message("Passphrases differ")
+            else
+                work({
+                  val data = JSONObject().put("version", 1)
+                  fields.forEach { k -> Vault.get(a, k)?.let { data.put(k, it) } }
+                  check(data.length() > 1) { "empty" }
+                  val value = Backup7.seal(data.toString(), pass.toCharArray())
+                  check(value.length < 3900000) { "413" }
+                  if (slot != "file")
+                      post("backup", JSONObject().put("slot", slot).put("payload", value))
+                  value
+                }) { value ->
+                  if (slot == "file") {
+                    pending = value
+                    runCatching {
+                          a.startActivityForResult(
+                              Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                  .setType("application/octet-stream")
+                                  .putExtra(Intent.EXTRA_TITLE, "Chanakya.astra"),
+                              171)
+                        }
+                        .onFailure {
+                          pending = null
+                          message("Picker unavailable")
+                        }
+                  } else message("Encrypted backup saved")
+                }
+          }
+    }
+  }
+
+  fun result(code: Int, uri: Uri?) {
+    val value = pending
+    pending = null
+    if (uri == null) return
+    if (code == 171) {
+      if (value == null) message("Please retry")
+      else
+          work({
+            requireNotNull(a.contentResolver.openOutputStream(uri, "wt")).use {
+              it.write(value.toByteArray())
+            }
+          }) {
+            message("Backup exported")
+          }
+    } else
+        work({
+          requireNotNull(a.contentResolver.openInputStream(uri)).bufferedReader().use { r ->
+            val out = StringBuilder()
+            val b = CharArray(8192)
+            while (true) {
+              val n = r.read(b)
+              if (n < 0) break
+              check(out.length + n < 4000000)
+              out.append(b, 0, n)
+            }
+            out.toString()
+          }
+        }) {
+          backup(true, "file", it)
+        }
+  }
+}

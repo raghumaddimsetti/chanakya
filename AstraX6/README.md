@@ -1,3 +1,15 @@
+# Chanakya Astra X 7.0 • Business pilot
+
+This APK installs beside 6.0 as ai.chanakya.astra.business.testdrive. Keep the original app. Application storage and signing keys differ and there is no automatic migration. Test only with non-sensitive sample data. There is no subscription checkout in the standalone test APK.
+
+Open Profile → Account and confirm the phone lock. Start by adding a sample task. Choose Encrypted file backup and enter a passphrase twice. Save the file with Android’s picker. Choose Restore encrypted file to preview available categories. Only the category you explicitly confirm is overwritten.
+
+The cloud pilot is disabled until configured. See [business setup](business/README.md) for Google browser sign-in, account-linked encrypted backup, optional aggregate usage counts, the protected founder dashboard, Play subscription setup and remaining release checks. The Play flavor needs a trusted production origin and your own upload key. The server and app contain no provisioned accounts. No Play listing has been submitted.
+
+The test APK was assembled with SDK 35 tooling. Kotlin tests include encrypted round trips, wrong passphrase handling and modified data rejection. The Play-specific Kotlin adapter was compiled separately with Billing 8 and a generated-resource stub. Full Play packaging, live sign-in, hosting and billing require integration testing. The administrator preview file uses synthetic numbers.
+
+## Previous version notes
+
 # Chanakya Astra X 6.0 • Android test release
 
 Install over the supplied Smart Desk 4.0 or 5.0 test APK. Keep the previous installation and its data. The package is ai.chanakya.astra.smartdesk. Test credentials and signing keys are excluded from this source tree.

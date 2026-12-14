@@ -1,6 +1,6 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android { namespace = "ai.chanakya.astra"; compileSdk = 35
- defaultConfig { applicationId = "ai.chanakya.astra.smartdesk"; minSdk = 26; targetSdk = 35; versionCode = 60; versionName = "6.0" }
+ defaultConfig { applicationId = "ai.chanakya.astra.business"; minSdk = 26; targetSdk = 35; versionCode = 70; versionName = "7.0" }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }; kotlinOptions { jvmTarget = "17" }
 }
 dependencies { implementation("com.google.mediapipe:tasks-genai:0.10.24") }
@@ -9,3 +9,15 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.zxing:core:3.5.3")
 }
+
+android {
+ flavorDimensions += "channel"
+ productFlavors {
+  create("testdrive") { dimension="channel"; applicationIdSuffix=".testdrive" }
+  create("play") {
+    dimension="channel"
+    resValue("string","account_origin",providers.gradleProperty("astraOrigin").orElse("").get())
+  }
+ }
+}
+dependencies { add("playImplementation","com.android.billingclient:billing:8.0.0") }

@@ -1,0 +1,7 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Chanakya · Founder</title>
+<style>body{background:#080e21;color:#f2f5ff;font:16px system-ui;margin:6vw auto;padding:0 6vw;max-width:1060px}header{letter-spacing:.22em;color:#80dafa;font-size:13px}h1{font-size:clamp(30px,5vw,56px)}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}article,main{background:#141c36;border:1px solid #2a365a;border-radius:22px;padding:24px}strong{display:block;font-size:38px;margin-top:16px}main{margin-top:24px}p,small{color:#adbfde}i{display:block;height:10px;border-radius:8px;background:linear-gradient(90deg,#5a74ff,#66e5fc)}b{float:right}</style>
+<header>CHANAKYA　/　ASTRA X　·　FOUNDER</header><h1>Product overview</h1>
+<section>{% for label in ['Accounts','Active today · UTC','Plus · last verified','Stored backups'] %}<article>{{label}}<strong>{{values[loop.index0]}}</strong></article>{% endfor %}</section>
+<main><h2>People by tab · 7 days</h2>{% for name,n in totals %}<p>{{name|title}}<b>{{n}}</b></p><i style="width:{{100*n/peak}}%"></i>{% else %}<p>No opted-in activity yet.</p>{% endfor %}</main>
+<p>Usage counts include consenting accounts only. Plans reflect the latest Play verification and recorded expiry. Refunds can take time to appear.</p>
