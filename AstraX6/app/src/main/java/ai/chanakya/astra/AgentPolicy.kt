@@ -1,0 +1,11 @@
+package ai.chanakya.astra
+object AgentPolicy {
+ fun route(s:String):String { val t=s.lowercase(); return when {
+ listOf("scam","fraud","otp","phishing").any{t.contains(it)} -> "Guardian: identify warning signs, never request secrets, suggest official reporting."
+ listOf("crop","farmer","mandi").any{t.contains(it)} -> "Farmer: explain agricultural options; do not invent current prices or weather."
+ listOf("pension","scheme","pm-kisan").any{t.contains(it)} -> "Sarkari Mitra: explain eligibility cautiously and direct to official sources."
+ listOf("study","exam","upsc","learn").any{t.contains(it)} -> "Tutor: teach step by step and check understanding."
+ else -> "General assistant: answer concisely and distinguish facts from uncertainty."
+ }}
+ fun memory(s:String)=s.trim().take(1000)
+}

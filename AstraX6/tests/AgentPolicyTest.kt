@@ -1,0 +1,2 @@
+package ai.chanakya.astra
+fun main(){check(AgentPolicy.route("OTP scam").startsWith("Guardian"));check(AgentPolicy.route("crop").startsWith("Farmer"));check(AgentPolicy.route("pension").startsWith("Sarkari"));check(AgentPolicy.route("UPSC").startsWith("Tutor"));check(AgentPolicy.route("hello").startsWith("General"));check(AgentPolicy.memory("a".repeat(2000)).length==1000);println("6 assertions passed")}

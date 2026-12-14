@@ -1,0 +1,9 @@
+package ai.chanakya.astra
+import java.util.Locale
+object Commands {
+ private val wake=Regex("^(?:hey\\s+)?(?:chanakya|chanakaya|చాణక్య|चाणक्य)(?=$|[\\s,!.?])[,!.?\\s]*",RegexOption.IGNORE_CASE)
+ fun activation(text:String):String? { val s=text.trim(); val m=wake.find(s)?:return null; return s.substring(m.range.last+1).trim() }
+ fun normalize(text:String)=text.trim().trimEnd('?', '.', '!').lowercase(Locale.ROOT)
+ fun stop(text:String)=normalize(text) in setOf("stop listening","stop microphone","వినడం ఆపు","सुनना बंद करो")
+ fun sleep(text:String)=normalize(text) in setOf("goodbye","go to sleep","standby")
+}
