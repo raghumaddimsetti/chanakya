@@ -8,467 +8,597 @@ import android.speech.tts.*
 import java.util.Locale
 
 class VoiceService : Service(), RecognitionListener {
-    companion object {
-        fun aliases(c: android.content.Context): Map<String, Int> {
-            return runCatching {
-                    val data = org.json.JSONObject(Vault.get(c, "aliases") ?: "{}")
-                    data
-                        .keys()
-                        .asSequence()
-                        .associateWith { data.getInt(it) }
-                        .filterValues { it in Routines.modes.indices }
-                }
-                .getOrDefault(emptyMap())
-        }
-
-        fun resolve(c: android.content.Context, raw: String): Action? =
-            Routines.find(raw, aliases(c))?.let { Action.Routine(it) } ?: Actions.parse(raw)
-
-        var phase = VoicePhase.OFF
-            private set
-
-        var review: ((Action) -> Unit)? = null
-        private var pending:Action?=null
-        private var validUntil=0L
-        fun takePending():Action?{
-            val value=pending
-            pending=null
-            return value.takeIf{SystemClock.elapsedRealtime()<validUntil}
-        }
-        var level = 0f
-        var observer: ((VoicePhase) -> Unit)? = null
+  companion object {
+    fun aliases(c: android.content.Context): Map<String, Int> {
+      return runCatching {
+            val data = org.json.JSONObject(Vault.get(c, "aliases") ?: "{}")
+            data
+                .keys()
+                .asSequence()
+                .associateWith { data.getInt(it) }
+                .filterValues { it in Routines.modes.indices }
+          }
+          .getOrDefault(emptyMap())
     }
 
-    private fun show(value: VoicePhase) {
-        phase = value
-        observer?.invoke(value)
+    fun resolve(c: android.content.Context, raw: String): Action? {
+      val start = SystemClock.elapsedRealtime()
+      val action =
+          Smart.parse(raw)
+              ?: Routines.defaults[Routines.key(raw)]?.let { Action.Routine(it) }
+              ?: Actions.parse(raw)
+              ?: Routines.find(raw, aliases(c))?.let { Action.Routine(it) }
+      ContextDesk.ms = SystemClock.elapsedRealtime() - start
+      return action
     }
 
-    private val handler = Handler(Looper.getMainLooper())
-    private var recognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
-    private var ready = false
-    private var running = false
-    private var awake = false
-    private var speaking = false
-    private var lang = "en-IN"
-    private var thinking = false
-    private var templates:List<Phrase>?=null
-    private var wakeMic:WakeMic?=null
-    private var standby=false
-    private var waiting=false
-    private var lock:PowerManager.WakeLock?=null
-    private var dedicated: WakeEngine? = null
-    private var lastTurn = 0L
+    private var voiceStart = 0L
+    private var initialBattery = -1
+    private var previous = "No sessions yet"
 
-    override fun onBind(i: Intent?) = null
+    fun usage(c: android.content.Context): String {
+      if (voiceStart == 0L) return previous
+      val minutes = (SystemClock.elapsedRealtime() - voiceStart) / 60000
+      return "$minutes min • device battery $initialBattery% → " +
+          ContextDesk.level(c) +
+          "% (all apps)"
+    }
 
-    override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
-        if (i?.action == "STOP") {
+    var caption: ((String) -> Unit)? = null
+
+    var phase = VoicePhase.OFF
+      private set
+
+    var review: ((Action) -> Unit)? = null
+    private var pending: Action? = null
+    private var validUntil = 0L
+
+    fun takePending(): Action? {
+      val value = pending
+      pending = null
+      return value.takeIf { SystemClock.elapsedRealtime() < validUntil }
+    }
+
+    var level = 0f
+    var observer: ((VoicePhase) -> Unit)? = null
+  }
+
+  private fun show(value: VoicePhase) {
+    phase = value
+    observer?.invoke(value)
+  }
+
+  private val handler = Handler(Looper.getMainLooper())
+  private var recognizer: SpeechRecognizer? = null
+  private var tts: TextToSpeech? = null
+  private var ready = false
+  private var running = false
+  private var awake = false
+  private var speaking = false
+  private var lang = "en-IN"
+  private var thinking = false
+  private var templates: List<Phrase>? = null
+  private var wakeMic: WakeMic? = null
+  private var standby = false
+  private var waiting = false
+  private var lock: PowerManager.WakeLock? = null
+  private var dedicated: WakeEngine? = null
+  private var lastTurn = 0L
+
+  override fun onBind(i: Intent?) = null
+
+  private val energy = Handler(Looper.getMainLooper())
+  private val monitor =
+      object : Runnable {
+        override fun run() {
+          if (!running) return
+          if (ContextDesk.level(this@VoiceService) in 0..5 &&
+              !getSystemService(BatteryManager::class.java).isCharging) {
             stopSelf()
-            return START_NOT_STICKY
+            return
+          }
+          if (!standby &&
+              !speaking &&
+              !thinking &&
+              SystemClock.elapsedRealtime() - lastTurn > 90000) {
+            stopSelf()
+            return
+          }
+          energy.postDelayed(this, 15000)
         }
-        if (running && i?.action == "INTERRUPT" && speaking) {
-            player?.release()
-            player = null
-            tts?.stop()
-            speaking = false
-            awake = true
-            lastTurn = SystemClock.elapsedRealtime()
-            schedule(200)
-            return START_NOT_STICKY
-        }
-        if (running) return START_NOT_STICKY
-        show(VoicePhase.STARTING)
-        awake = i?.action == "TALK"
-        standby=!awake
-        lastTurn = SystemClock.elapsedRealtime()
-        val nm =
-            getSystemService(NotificationManager::class.java)
-                ?: run {
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
-        nm.createNotificationChannel(
-            NotificationChannel("voice", "Voice standby", NotificationManager.IMPORTANCE_LOW)
-        )
-        val stop =
-            PendingIntent.getService(
-                this,
-                1,
-                Intent(this, VoiceService::class.java).setAction("STOP"),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-        startForeground(
+      }
+
+  override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+    if (i?.action == "STOP") {
+      stopSelf()
+      return START_NOT_STICKY
+    }
+    if (running && i?.action == "INTERRUPT" && speaking) {
+      player?.release()
+      player = null
+      tts?.stop()
+      speaking = false
+      awake = true
+      lastTurn = SystemClock.elapsedRealtime()
+      schedule(200)
+      return START_NOT_STICKY
+    }
+    if (running) return START_NOT_STICKY
+    show(VoicePhase.STARTING)
+    awake = i?.action == "TALK"
+    standby = !awake
+    lastTurn = SystemClock.elapsedRealtime()
+    val nm =
+        getSystemService(NotificationManager::class.java)
+            ?: run {
+              stopSelf()
+              return START_NOT_STICKY
+            }
+    nm.createNotificationChannel(
+        NotificationChannel("voice", "Voice standby", NotificationManager.IMPORTANCE_LOW))
+    val stop =
+        PendingIntent.getService(
+            this,
             1,
-            Notification.Builder(this, "voice")
-                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("Chanakya voice standby")
-                .setContentText("On-device microphone active • Stop to turn off")
-                .setContentIntent(PendingIntent.getActivity(this,63,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE))
-                .addAction(Notification.Action.Builder(null, "Stop", stop).build())
-                .setOngoing(true)
-                .build(),
+            Intent(this, VoiceService::class.java).setAction("STOP"),
+            PendingIntent.FLAG_IMMUTABLE,
         )
-        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            show(VoicePhase.ERROR)
-            nm.notify(
-                2,
-                Notification.Builder(this, "voice")
-                    .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                    .setContentTitle("Local recognition unavailable")
-                    .setContentText("This device does not support the experimental voice engine.")
-                    .build(),
-            )
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        lang = getSharedPreferences("settings", 0).getString("language", "en-IN") ?: "en-IN"
-        running = true
-        if(standby){
-            if(getSharedPreferences("settings",0).getBoolean("personalWake",false)){
-                templates=runCatching{WakeMic.load(this)}.getOrNull()
-                if(templates==null){show(VoicePhase.ERROR);stopSelf();return START_NOT_STICKY}
-            }
-            lock=(getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Chanakya:Standby").apply{setReferenceCounted(false);acquire()}
-        }
-        if (!awake && templates==null && WakeEngine.access.isNotEmpty()) {
-            dedicated =
-                WakeEngine(
-                    this,
-                    {
-                        awake = true
-                        lastTurn = SystemClock.elapsedRealtime()
-                        waiting=true
-                        say(
-                            when (lang) {
-                                "te-IN" -> "చెప్పండి"
-                                "hi-IN" -> "बोलिए"
-                                else -> "Yes?"
-                            }
-                        )
-                    },
-                    {
-                        show(VoicePhase.ERROR)
-                        stopSelf()
-                    },
-                )
-        }
-        recognizer =
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(this).apply {
-                setRecognitionListener(this@VoiceService)
-            }
-        tts =
-            TextToSpeech(this) { status ->
-                if (running && status == TextToSpeech.SUCCESS) {
-                    ready = true
-                    tts?.language = Locale.forLanguageTag(lang)
-                    tts?.voices
-                        ?.filter {
-                            it.locale.language == Locale.forLanguageTag(lang).language &&
-                                !it.isNetworkConnectionRequired
-                        }
-                        ?.maxByOrNull {
-                            it.quality + if (it.locale.toLanguageTag() == lang) 1000 else 0
-                        }
-                        ?.let { tts?.voice = it }
-                    tts?.setSpeechRate(0.97f)
-                }
-            }
-        tts?.setOnUtteranceProgressListener(
-            object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {}
-
-                override fun onDone(id: String?) {
-                    resume()
-                }
-
-                override fun onError(id: String?) {
-                    resume()
-                }
-            }
-        )
-        listen()
-        return START_NOT_STICKY
+    startForeground(
+        1,
+        Notification.Builder(this, "voice")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Chanakya voice standby")
+            .setContentText("On-device microphone active • Stop to turn off")
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this, 63, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .setOngoing(true)
+            .build(),
+    )
+    if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+      show(VoicePhase.ERROR)
+      nm.notify(
+          2,
+          Notification.Builder(this, "voice")
+              .setSmallIcon(android.R.drawable.ic_dialog_alert)
+              .setContentTitle("Local recognition unavailable")
+              .setContentText("This device does not support the experimental voice engine.")
+              .build(),
+      )
+      stopSelf()
+      return START_NOT_STICKY
     }
-
-    private fun resume() {
-        handler.post {
-            speaking = false
-            schedule(350)
+    lang = getSharedPreferences("settings", 0).getString("language", "en-IN") ?: "en-IN"
+    running = true
+    voiceStart = SystemClock.elapsedRealtime()
+    initialBattery = ContextDesk.level(this)
+    energy.post(monitor)
+    if (standby) {
+      if (getSharedPreferences("settings", 0).getBoolean("personalWake", false)) {
+        templates = runCatching { WakeMic.load(this) }.getOrNull()
+        if (templates == null) {
+          show(VoicePhase.ERROR)
+          stopSelf()
+          return START_NOT_STICKY
         }
+      }
+      lock =
+          (getSystemService(POWER_SERVICE) as PowerManager)
+              .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Chanakya:Standby")
+              .apply {
+                setReferenceCounted(false)
+                acquire()
+              }
     }
-
-    private fun schedule(delay: Long) {
-        if (running && !speaking) {
-            handler.removeCallbacksAndMessages(null)
-            handler.postDelayed({ listen() }, delay)
-        }
-    }
-
-    private val deadline=Runnable {
-        if(running && !thinking && !speaking){
-            if(standby)awake=false
-            runCatching{recognizer?.cancel()}
-            schedule(500)
-        }
-    }
-    private fun listen() {
-        if (!running || speaking || thinking) return
-        try {
-            if (awake && SystemClock.elapsedRealtime() - lastTurn > (if(standby) 15000L else 90000L)) awake = false
-            show(if (awake) VoicePhase.LISTENING else VoicePhase.STANDBY)
-            val enrolled=templates
-            if(!awake && enrolled!=null){
-                if(wakeMic!=null)return
-                val capture=WakeMic()
-                wakeMic=capture
-                capture.record(enrolled){match->
-                    wakeMic=null
-                    if(!running)return@record
-                    if(match==null){schedule(3000);return@record}
-                    awake=true
-                    waiting=true
-                    lastTurn=SystemClock.elapsedRealtime()
-                    say(when(lang){"te-IN"->"చెప్పండి";"hi-IN"->"बोलिए";else->"Yes?"})
-                }
-                return
-            }
-            if (!awake && dedicated != null) {
-                dedicated?.start()
-                return
-            }
-            handler.postDelayed(deadline,30000)
-            recognizer?.startListening(
-                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(
-                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                    )
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
-            )
-        } catch (e: Exception) {
-            stopSelf()
-        }
-    }
-
-    private var player: android.media.MediaPlayer? = null
-
-    private fun speakReply(text: String, audio: SpeechAudio?) {
-        if (audio == null) {
-            say(text)
-            return
-        }
-        val p = android.media.MediaPlayer()
-        player = p
-        speaking = true
-        show(VoicePhase.SPEAKING)
-        fun finish(failed: Boolean) {
-            if (player !== p) return
-            player = null
-            p.release()
-            speaking = false
-            if (running) {
-                if (failed) say(text) else schedule(350)
-            }
-        }
-        try {
-            p.setDataSource(audio)
-            p.setOnCompletionListener { finish(false) }
-            p.setOnErrorListener { _, _, _ ->
-                finish(true)
-                true
-            }
-            p.setOnPreparedListener { if (player === p && running) it.start() }
-            p.prepareAsync()
-        } catch (e: Exception) {
-            finish(true)
-        }
-    }
-
-    private fun say(s: String) {
-        if(standby && !waiting)awake=false
-        waiting=false
-        if (!ready) {
-            runCatching{android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,60).also{tone->
-                tone.startTone(android.media.ToneGenerator.TONE_PROP_ACK,150)
-                Handler(Looper.getMainLooper()).postDelayed({tone.release()},300)
-            }}
-            schedule(1000)
-            return
-        }
-        show(VoicePhase.SPEAKING)
-        speaking = true
-        if (tts?.speak(s, TextToSpeech.QUEUE_FLUSH, null, "reply") == TextToSpeech.ERROR) resume()
-    }
-
-    override fun onResults(b: Bundle?) {
-        handler.removeCallbacks(deadline)
-        if(!running || speaking || thinking)return
-        var raw =
-            b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                ?.firstOrNull()
-                .orEmpty()
-                .trim()
-        if (raw.isBlank()) {
-            schedule(800)
-            return
-        }
-        if (awake && SystemClock.elapsedRealtime() - lastTurn > (if(standby) 15000L else 90000L)) awake = false
-        if (!awake) {
-            val command = Commands.activation(raw)
-            if (command == null) {
-                schedule(800)
-                return
-            }
-            awake = true
-            lastTurn = SystemClock.elapsedRealtime()
-            if (command.isBlank()) {
-                waiting=true
+    if (!awake && templates == null && WakeEngine.access.isNotEmpty()) {
+      dedicated =
+          WakeEngine(
+              this,
+              {
+                awake = true
+                lastTurn = SystemClock.elapsedRealtime()
+                waiting = true
                 say(
                     when (lang) {
-                        "te-IN" -> "చెప్పండి, వింటున్నాను"
-                        "hi-IN" -> "जी, बोलिए"
-                        else -> "Yes, I am listening"
-                    }
-                )
-                return
-            }
-            raw = command
+                      "te-IN" -> "చెప్పండి"
+                      "hi-IN" -> "बोलिए"
+                      else -> "Yes?"
+                    })
+              },
+              {
+                show(VoicePhase.ERROR)
+                stopSelf()
+              },
+          )
+    }
+    recognizer =
+        SpeechRecognizer.createOnDeviceSpeechRecognizer(this).apply {
+          setRecognitionListener(this@VoiceService)
         }
-        if(awake){
-            val repeat=Commands.activation(raw)
-            if(repeat!=null && repeat.isNotEmpty())raw=repeat
-        }
-        if (Commands.stop(raw)) {
-            stopSelf()
-            return
-        }
-        if (Commands.sleep(raw)) {
-            awake = false
-            say("Returning to standby.")
-            return
-        }
-        lastTurn = SystemClock.elapsedRealtime()
-        val locked=(getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
-        if(locked && standby && !Offline.time(raw) && !Offline.date(raw) && Calculator.solve(raw)==null){
-            say(if(lang=="te-IN") "ముందు ఫోన్ అన్‌లాక్ చేయండి" else "Unlock your phone for that request.")
-            return
-        }
-        val action = resolve(this, raw)
-        if (action != null) {
-            val ui = review
-            if (ui == null) {
-                val nm=getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                if(nm.areNotificationsEnabled()){
-                    pending=action
-                    validUntil=SystemClock.elapsedRealtime()+60000
-                    val launch=Intent(this,MainActivity::class.java).setAction("astra.review")
-                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    val tap=PendingIntent.getActivity(this,92,launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-                    nm.notify(92,Notification.Builder(this,"voice").setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                        .setContentTitle("Review voice request").setContentText("Tap within one minute to confirm or cancel.")
-                        .setContentIntent(tap).setTimeoutAfter(60000).setAutoCancel(true).setVisibility(Notification.VISIBILITY_SECRET).build())
-                    Handler(Looper.getMainLooper()).postDelayed({if(SystemClock.elapsedRealtime()>=validUntil)pending=null},60100)
-                    say(if(lang=="te-IN")"నిర్ధారించడానికి నోటిఫికేషన్ నొక్కండి" else "Tap the notification to review.")
-                }else say("Open Chanakya to confirm this action.")
-                return
-            }
-            ui(action)
-            if(standby){awake=false;schedule(800)}else stopSelf()
-            return
-        }
-        if (Offline.list(raw) || Offline.recall(raw)) {
-            say("Open Chanakya and unlock private memory to read saved information.")
-            return
-        }
-        val local =
-            try {
-                Brain.local(this, raw.trimEnd('?', '.', '!'))
-            } catch (e: Exception) {
-                "Private storage unavailable."
-            }
-        if (local != null) {
-            say(local)
-            return
-        }
-        show(VoicePhase.THINKING)
-        thinking = true
-        val relationship =
-            getSharedPreferences("settings", 0).getString("relationship", "Friend") ?: "Friend"
-        val session = Brain.session
-        Thread {
-                val reply =
-                    try {
-                        Brain.ask(raw, lang, relationship)
-                    } catch (e: Exception) {
-                        "AI connection unavailable. Please try again."
-                    }
-                val audio =
-                    if (
-                        session === Brain.session &&
-                            session.endpoint.isNotBlank() &&
-                            getSharedPreferences("settings", 0).getBoolean("cloudVoice", false)
-                    )
-                        runCatching { SpeechAudio.request(session, reply, lang) }.getOrNull()
-                    else null
-                handler.post {
-                    thinking = false
-                    if (running) {
-                        lastTurn = SystemClock.elapsedRealtime()
-                        if (session === Brain.session) speakReply(reply, audio) else schedule(350)
-                    }
+    tts =
+        TextToSpeech(this) { status ->
+          if (running && status == TextToSpeech.SUCCESS) {
+            ready = true
+            tts?.language = Locale.forLanguageTag(lang)
+            tts?.voices
+                ?.filter {
+                  it.locale.language == Locale.forLanguageTag(lang).language &&
+                      !it.isNetworkConnectionRequired
                 }
-            }
-            .start()
-    }
-
-    override fun onError(e: Int) {
-        handler.removeCallbacks(deadline)
-        if(!running || speaking || thinking)return
-        if (
-            e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
-                e == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
-                e == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
-        ) {
-            show(VoicePhase.ERROR)
-            stopSelf()
-        } else {
-            if(standby && awake && (e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT || e==SpeechRecognizer.ERROR_NO_MATCH || SystemClock.elapsedRealtime()-lastTurn>15000)) awake=false
-            schedule(if(e==SpeechRecognizer.ERROR_NO_MATCH || e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)350 else 2000)
+                ?.maxByOrNull { it.quality + if (it.locale.toLanguageTag() == lang) 1000 else 0 }
+                ?.let { tts?.voice = it }
+            tts?.setSpeechRate(0.97f)
+          }
         }
+    tts?.setOnUtteranceProgressListener(
+        object : UtteranceProgressListener() {
+          override fun onStart(id: String?) {}
+
+          override fun onDone(id: String?) {
+            resume()
+          }
+
+          override fun onError(id: String?) {
+            resume()
+          }
+        })
+    listen()
+    return START_NOT_STICKY
+  }
+
+  private fun resume() {
+    handler.post {
+      speaking = false
+      schedule(350)
     }
+  }
 
-    override fun onReadyForSpeech(b: Bundle?) {}
-
-    override fun onBeginningOfSpeech() {}
-
-    override fun onRmsChanged(v: Float) {
-        level = (v / 10f).coerceIn(0f, 1f)
+  private fun schedule(delay: Long) {
+    if (running && !speaking) {
+      handler.removeCallbacksAndMessages(null)
+      handler.postDelayed({ listen() }, delay)
     }
+  }
 
-    override fun onBufferReceived(b: ByteArray?) {}
-
-    override fun onEndOfSpeech() {}
-
-    override fun onPartialResults(b: Bundle?) {}
-
-    override fun onEvent(t: Int, b: Bundle?) {}
-
-    override fun onDestroy() {
-        if (phase != VoicePhase.ERROR) show(VoicePhase.OFF)
-        running = false
-        handler.removeCallbacksAndMessages(null)
-        wakeMic?.cancel()
-        if(lock?.isHeld==true)lock?.release()
-        pending=null
-        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(92)
-        dedicated?.release()
-        recognizer?.destroy()
-        player?.release()
-        player = null
-        tts?.stop()
-        tts?.shutdown()
-        super.onDestroy()
+  private val deadline = Runnable {
+    if (running && !thinking && !speaking) {
+      if (standby) awake = false
+      runCatching { recognizer?.cancel() }
+      schedule(500)
     }
+  }
+
+  private fun listen() {
+    if (!running || speaking || thinking) return
+    try {
+      if (awake && SystemClock.elapsedRealtime() - lastTurn > (if (standby) 15000L else 90000L))
+          awake = false
+      show(if (awake) VoicePhase.LISTENING else VoicePhase.STANDBY)
+      val enrolled = templates
+      if (!awake && enrolled != null) {
+        if (wakeMic != null) return
+        val capture = WakeMic()
+        wakeMic = capture
+        capture.record(enrolled) { match ->
+          wakeMic = null
+          if (!running) return@record
+          if (match == null) {
+            schedule(3000)
+            return@record
+          }
+          awake = true
+          waiting = true
+          lastTurn = SystemClock.elapsedRealtime()
+          say(
+              when (lang) {
+                "te-IN" -> "చెప్పండి"
+                "hi-IN" -> "बोलिए"
+                else -> "Yes?"
+              })
+        }
+        return
+      }
+      if (!awake && dedicated != null) {
+        dedicated?.start()
+        return
+      }
+      handler.postDelayed(deadline, if (ContextDesk.save(this)) 15000 else 30000)
+      recognizer?.startListening(
+          Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+              .putExtra(
+                  RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                  RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+              )
+              .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang))
+    } catch (e: Exception) {
+      stopSelf()
+    }
+  }
+
+  private var player: android.media.MediaPlayer? = null
+
+  private fun speakReply(text: String, audio: SpeechAudio?) {
+    if (audio == null || !audible()) {
+      say(text)
+      return
+    }
+    val p = android.media.MediaPlayer()
+    player = p
+    speaking = true
+    show(VoicePhase.SPEAKING)
+    fun finish(failed: Boolean) {
+      if (player !== p) return
+      player = null
+      p.release()
+      speaking = false
+      if (running) {
+        if (failed) say(text) else schedule(350)
+      }
+    }
+    try {
+      val vol = ContextDesk.volume(this)
+      p.setVolume(vol, vol)
+      p.setDataSource(audio)
+      p.setOnCompletionListener { finish(false) }
+      p.setOnErrorListener { _, _, _ ->
+        finish(true)
+        true
+      }
+      p.setOnPreparedListener { if (player === p && running) it.start() }
+      p.prepareAsync()
+    } catch (e: Exception) {
+      finish(true)
+    }
+  }
+
+  private fun audible() =
+      ContextDesk.volume(this) > 0 &&
+          (ContextDesk.mode(this) != "Headset only" || ContextDesk.headset(this))
+
+  private fun say(s: String) {
+    if (standby && !waiting) awake = false
+    waiting = false
+    if (!audible()) {
+      if (!(getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked)
+          caption?.invoke(s)
+      schedule(450)
+      return
+    }
+    if (!ready) {
+      runCatching {
+        android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 60).also { tone ->
+          tone.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 150)
+          Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 300)
+        }
+      }
+      schedule(1000)
+      return
+    }
+    show(VoicePhase.SPEAKING)
+    speaking = true
+    if (tts?.speak(
+        s,
+        TextToSpeech.QUEUE_FLUSH,
+        Bundle().apply {
+          putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, ContextDesk.volume(this@VoiceService))
+        },
+        "reply") == TextToSpeech.ERROR)
+        resume()
+  }
+
+  override fun onResults(b: Bundle?) {
+    handler.removeCallbacks(deadline)
+    if (!running || speaking || thinking) return
+    var raw =
+        b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+    if (raw.isBlank()) {
+      schedule(800)
+      return
+    }
+    if (awake && SystemClock.elapsedRealtime() - lastTurn > (if (standby) 15000L else 90000L))
+        awake = false
+    if (!awake) {
+      val command = Commands.activation(raw)
+      if (command == null) {
+        schedule(800)
+        return
+      }
+      awake = true
+      lastTurn = SystemClock.elapsedRealtime()
+      if (command.isBlank()) {
+        waiting = true
+        say(
+            when (lang) {
+              "te-IN" -> "చెప్పండి, వింటున్నాను"
+              "hi-IN" -> "जी, बोलिए"
+              else -> "Yes, I am listening"
+            })
+        return
+      }
+      raw = command
+    }
+    if (awake) {
+      val repeat = Commands.activation(raw)
+      if (repeat != null && repeat.isNotEmpty()) raw = repeat
+    }
+    if (Commands.stop(raw)) {
+      stopSelf()
+      return
+    }
+    if (Commands.sleep(raw)) {
+      awake = false
+      say("Returning to standby.")
+      return
+    }
+    lastTurn = SystemClock.elapsedRealtime()
+    val locked = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
+    if (locked && !Offline.time(raw) && !Offline.date(raw) && Calculator.solve(raw) == null) {
+      say(
+          if (lang == "te-IN") "ముందు ఫోన్ అన్‌లాక్ చేయండి"
+          else "Unlock your phone for that request.")
+      return
+    }
+    val action = resolve(this, raw)
+    if (action != null) {
+      val ui = review
+      if (ui == null) {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.areNotificationsEnabled()) {
+          pending = action
+          validUntil = SystemClock.elapsedRealtime() + 60000
+          val launch =
+              Intent(this, MainActivity::class.java)
+                  .setAction("astra.review")
+                  .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+          val tap =
+              PendingIntent.getActivity(
+                  this,
+                  92,
+                  launch,
+                  PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+          nm.notify(
+              92,
+              Notification.Builder(this, "voice")
+                  .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                  .setContentTitle("Review voice request")
+                  .setContentText("Tap within one minute to confirm or cancel.")
+                  .setContentIntent(tap)
+                  .setTimeoutAfter(60000)
+                  .setAutoCancel(true)
+                  .setVisibility(Notification.VISIBILITY_SECRET)
+                  .build())
+          Handler(Looper.getMainLooper())
+              .postDelayed(
+                  { if (SystemClock.elapsedRealtime() >= validUntil) pending = null }, 60100)
+          say(
+              if (lang == "te-IN") "నిర్ధారించడానికి నోటిఫికేషన్ నొక్కండి"
+              else "Tap the notification to review.")
+        } else say("Open Chanakya to confirm this action.")
+        return
+      }
+      ui(action)
+      if (standby) {
+        awake = false
+        schedule(800)
+      } else stopSelf()
+      return
+    }
+    if (Smart.sensitive(raw) &&
+        !Offline.time(raw) &&
+        !Offline.date(raw) &&
+        Calculator.solve(raw) == null &&
+        !Offline.list(raw) &&
+        !Offline.recall(raw) &&
+        !raw.startsWith("note ", true) &&
+        !raw.startsWith("task ", true)) {
+      say("Private details detected. Use a local tool or rephrase without codes.")
+      return
+    }
+    if (Offline.list(raw) || Offline.recall(raw)) {
+      say("Open Chanakya and unlock private memory to read saved information.")
+      return
+    }
+    val local =
+        try {
+          Brain.local(this, raw.trimEnd('?', '.', '!'))
+        } catch (e: Exception) {
+          "Private storage unavailable."
+        }
+    if (local != null) {
+      say(local)
+      return
+    }
+    show(VoicePhase.THINKING)
+    thinking = true
+    val relationship =
+        getSharedPreferences("settings", 0).getString("relationship", "Friend") ?: "Friend"
+    val session = Brain.session
+    Thread {
+          val reply =
+              try {
+                if (!ContextDesk.online(this)) {
+                  if (OnDevice.installed(this)) OnDevice.ask(this, raw)
+                  else "Offline. Try time, timer or a phone command."
+                } else Brain.ask(raw, lang, relationship)
+              } catch (e: Exception) {
+                "AI connection unavailable. Please try again."
+              }
+          val audio =
+              if (session === Brain.session &&
+                  !ContextDesk.save(this) &&
+                  audible() &&
+                  ContextDesk.online(this) &&
+                  session.endpoint.isNotBlank() &&
+                  getSharedPreferences("settings", 0).getBoolean("cloudVoice", false))
+                  runCatching { SpeechAudio.request(session, reply, lang) }.getOrNull()
+              else null
+          handler.post {
+            thinking = false
+            if (running) {
+              lastTurn = SystemClock.elapsedRealtime()
+              if (session === Brain.session) speakReply(reply, audio) else schedule(350)
+            }
+          }
+        }
+        .start()
+  }
+
+  override fun onError(e: Int) {
+    handler.removeCallbacks(deadline)
+    if (!running || speaking || thinking) return
+    if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
+        e == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+        e == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+      show(VoicePhase.ERROR)
+      stopSelf()
+    } else {
+      if (standby &&
+          awake &&
+          (e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+              e == SpeechRecognizer.ERROR_NO_MATCH ||
+              SystemClock.elapsedRealtime() - lastTurn > 15000))
+          awake = false
+      schedule(
+          if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+              350
+          else 2000)
+    }
+  }
+
+  override fun onReadyForSpeech(b: Bundle?) {}
+
+  override fun onBeginningOfSpeech() {}
+
+  override fun onRmsChanged(v: Float) {
+    level = (v / 10f).coerceIn(0f, 1f)
+  }
+
+  override fun onBufferReceived(b: ByteArray?) {}
+
+  override fun onEndOfSpeech() {}
+
+  override fun onPartialResults(b: Bundle?) {}
+
+  override fun onEvent(t: Int, b: Bundle?) {}
+
+  override fun onDestroy() {
+    energy.removeCallbacksAndMessages(null)
+    previous = usage(this)
+    voiceStart = 0L
+    if (phase != VoicePhase.ERROR) show(VoicePhase.OFF)
+    running = false
+    handler.removeCallbacksAndMessages(null)
+    wakeMic?.cancel()
+    if (lock?.isHeld == true) lock?.release()
+    pending = null
+    (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(92)
+    dedicated?.release()
+    recognizer?.destroy()
+    player?.release()
+    player = null
+    tts?.stop()
+    tts?.shutdown()
+    super.onDestroy()
+  }
 }

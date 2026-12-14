@@ -1,3 +1,28 @@
+# Chanakya Astra X 4.0 • Smart Desk Android test build
+
+Install alongside 3.0. This build has a different application ID (ai.chanakya.astra.smartdesk) and a test signature. No existing data, contacts or settings migrate. Stop the older microphone service before testing. Keep the old app for its data. Configure your own signing key for distribution.
+
+## Start here
+
+1. Open Home → Smart Desk → People. Unlock, add Amma, Nanna, best friend, Sir or Manager and choose one number. Forget a mapping from the same screen. Nicknames use the encrypted local vault.
+2. Try “అమ్మకి కాల్ చేయి”, “అమ్మకి వస్తున్నాను అని మెసేజ్ పంపు”, “message Ravi saying I will be late”, “నా best friendకి message చేయి”, “missed calls”, “check SMS” and “my location”. Type the same commands to test without a mic. The contact picker works independently of optional directory search. Review the selected number. WhatsApp assumes +91 for a bare ten-digit number. Dial and send in the external apps.
+3. Say “naku repu interview undi” and select the time. Save a project checklist, open the Calendar editor, review the next Clock alarm or practice with Gemini. Verify date and alerts in the receiving app. Calendar drafts can sync with your account. A reminder will not send a message.
+4. Connect Gemini from Home. No API key is included. Selected text analysis, replies and translation ask before sharing with the configured service. Do not paste private codes. Keyword screening is incomplete. Normal voice mode can forward unmatched commands to Gemini when unlocked.
+5. Voice needs Android 12+, a supported on-device recognizer and an installed language. Start standby while the app is visible. Background actions need notification review. Android power management and device policies can stop listening. Set up driving mode while parked.
+
+## Scope and device checks
+
+- Call and SMS permissions can be restricted. The app queries up to 30 recent metadata records and filters missed or unread entries. It does not read full message bodies. Use the original app or submit selected text. Optional notification access grants broad Android access. This feature counts current non-ongoing alerts by package on request. Counts do not measure unread messages. Revoke in Android settings.
+- Location uses one approximate network fix or a recent fix. My meetings opens Calendar. Files preview the first 8,000 text characters. Review camera and screen consent separately.
+- Voice scenes are selected manually. Meeting and Study mute regular voice replies, Night lowers speech, and Headset only checks connection before playback. This cannot guarantee routing or silence after disconnection. Live audio has separate controls. Battery saver skips remote speech and shortens the recognition timeout. Unplugged voice stops at 5% or lower. Battery figures describe the entire phone. Routing time excludes speech recognition, network, UI and external apps.
+- Test on a phone before relying on wake detection, speech, permissions, live Gemini, battery, timing or intent handling. Exercise lock, permission denial, duplicate contacts, interruptions, offline use and low battery. No performance targets have been verified on hardware.
+
+## Build and test
+
+Open AstraX6 with Android Studio, SDK 35 and JDK 17. Build with ./gradlew assembleDebug. Standalone Kotlin main tests are under tests. Run the mocked server tests with python -m unittest from server.
+
+## Historical notes • older releases only
+
 # Chanakya Astra X 3.0 • Android test release
 
 This update keeps the Hands-Free application ID and supports an in-place update from the supplied 2.2 test APK. Existing data stays in that application. Original Astra X 2.0 uses a different application ID.

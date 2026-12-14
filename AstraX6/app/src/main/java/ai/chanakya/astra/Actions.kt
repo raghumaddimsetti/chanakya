@@ -20,6 +20,7 @@ sealed class Action(val preview: String) {
 
     class Routine(val index: Int) : Action(Routines.modes[index])
 
+    class Smart(val kind:String,val who:String="",val body:String=""):Action("$kind $who")
     class Help(text: String) : Action(text)
 }
 
