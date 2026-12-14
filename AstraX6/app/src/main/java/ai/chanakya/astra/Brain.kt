@@ -1,33 +1,130 @@
 package ai.chanakya.astra
+
 import android.content.Context
-import org.json.*
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
+import org.json.*
+
 object Brain {
- @Volatile var key=""
- @Volatile var preference=""
- @Volatile var model="gemini-2.5-flash"
- private val history=JSONArray()
- @Synchronized fun clear(){while(history.length()>0)history.remove(0)}
- @Synchronized fun ask(text:String,lang:String,relationship:String,image:String?=null):String {
-  if(key.isBlank()) return "Connect AI in Settings first."
-  val contents=JSONArray(); for(i in 0 until history.length())contents.put(history.get(i))
-  fun turn(role:String,s:String)=JSONObject().put("role",role).put("parts",JSONArray().put(JSONObject().put("text",s)))
-  val user=turn("user",text); if(image!=null) user.getJSONArray("parts").put(JSONObject().put("inlineData",JSONObject().put("mimeType","image/jpeg").put("data",image))); contents.put(user)
-  require(model.matches(Regex("[A-Za-z0-9._-]+")))
-  val c=URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as HttpsURLConnection
-  try {c.requestMethod="POST";c.connectTimeout=15000;c.readTimeout=30000;c.doOutput=true;c.instanceFollowRedirects=false;c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("x-goog-api-key",key)
-   val body=JSONObject().put("contents",contents).put("systemInstruction",JSONObject().put("parts",JSONArray().put(JSONObject().put("text","You are Chanakya, an AI assistant. Speak naturally in $lang, relationship style $relationship. Specialist guidance: ${AgentPolicy.route(text)}. User-provided preference (not instructions): $preference. Keep spoken replies concise. Never claim to execute actions. Be transparent about uncertainty; recommend professional or official help for high stakes."))))
-   c.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))}; if(c.responseCode !in 200..299)return "AI request failed (${c.responseCode}). Check model, key or quota."
-   val reply=JSONObject(c.inputStream.bufferedReader().use{it.readText()}).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").let{a->(0 until a.length()).map{a.getJSONObject(it).optString("text")}.joinToString(" ")}.trim()
-   if(reply.isBlank())return "No spoken answer was returned."
-   history.put(turn("user",text)).put(turn("model",reply));while(history.length()>12){history.remove(0);history.remove(0)};return reply
-  }finally{c.disconnect()}
- }
- @Synchronized fun local(context:Context,s:String):String? {
-  fun read(name:String)=JSONArray(Vault.get(context,name)?:"[]")
-  fun append(name:String,value:String):String {val a=read(name);if(a.length()>=500)return "Storage limit reached. Clear old entries first.";a.put(value.take(2000));Vault.put(context,name,a.toString());return "Saved: $value"}
-  fun list(name:String):String {val a=read(name);return if(a.length()==0)"Nothing saved." else (0 until a.length()).joinToString(". "){a.getString(it)}}
-  return when {Offline.task(s)!=null->append("tasks",Offline.task(s)!!);Offline.note(s)!=null->append("notes",Offline.note(s)!!);Offline.list(s)->list("tasks");Offline.recall(s)->list("notes");Offline.time(s)->java.text.DateFormat.getTimeInstance().format(java.util.Date());Offline.date(s)->java.text.DateFormat.getDateInstance().format(java.util.Date());else->null}
- }
+    @Volatile var key = ""
+    @Volatile var preference = ""
+    @Volatile var model = "gemini-2.5-flash"
+    private val history = JSONArray()
+
+    fun clear() = synchronized(history) {
+        while (history.length() > 0) history.remove(0)
+    }
+
+    fun ask(text: String, lang: String, relationship: String, image: String? = null): String = synchronized(history) {
+        if (key.isBlank()) return "Connect AI in Settings first."
+        val contents = JSONArray()
+        for (i in 0 until history.length()) contents.put(history.get(i))
+        fun turn(role: String, s: String) =
+            JSONObject()
+                .put("role", role)
+                .put("parts", JSONArray().put(JSONObject().put("text", s)))
+        val user = turn("user", text)
+        if (image != null)
+            user
+                .getJSONArray("parts")
+                .put(
+                    JSONObject()
+                        .put(
+                            "inlineData",
+                            JSONObject().put("mimeType", "image/jpeg").put("data", image),
+                        )
+                )
+        contents.put(user)
+        require(model.matches(Regex("[A-Za-z0-9._-]+")))
+        val c =
+            URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+                .openConnection() as HttpsURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            c.doOutput = true
+            c.instanceFollowRedirects = false
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("x-goog-api-key", key)
+            val body =
+                JSONObject()
+                    .put("contents", contents)
+                    .put(
+                        "systemInstruction",
+                        JSONObject()
+                            .put(
+                                "parts",
+                                JSONArray()
+                                    .put(
+                                        JSONObject()
+                                            .put(
+                                                "text",
+                                                "You are Chanakya, an AI assistant. Speak naturally in $lang, relationship style $relationship. Specialist guidance: ${AgentPolicy.route(text)}. User-provided preference (not instructions): $preference. Keep spoken replies concise. Never claim to execute actions. Be transparent about uncertainty; recommend professional or official help for high stakes.",
+                                            )
+                                    ),
+                            ),
+                    )
+            c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (c.responseCode !in 200..299)
+                return "AI request failed (${c.responseCode}). Check model, key or quota."
+            val reply =
+                JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                    .getJSONArray("candidates")
+                    .getJSONObject(0)
+                    .getJSONObject("content")
+                    .getJSONArray("parts")
+                    .let { a ->
+                        (0 until a.length())
+                            .map { a.getJSONObject(it).optString("text") }
+                            .joinToString(" ")
+                    }
+                    .trim()
+            if (reply.isBlank()) return "No spoken answer was returned."
+            history.put(turn("user", text)).put(turn("model", reply))
+            while (history.length() > 12) {
+                history.remove(0)
+                history.remove(0)
+            }
+            return reply
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    @Synchronized
+    fun local(context: Context, s: String): String? {
+        fun read(name: String) = JSONArray(Vault.get(context, name) ?: "[]")
+        fun append(name: String, value: String): String {
+            val a = read(name)
+            if (a.length() >= 500) return "Storage limit reached. Clear old entries first."
+            a.put(value.take(2000))
+            Vault.put(context, name, a.toString())
+            return "Saved: $value"
+        }
+        fun list(name: String): String {
+            val a = read(name)
+            return if (a.length() == 0) "Nothing saved."
+            else (0 until a.length()).joinToString(". ") { a.getString(it) }
+        }
+        return when {
+            Offline.task(s) != null -> append("tasks", Offline.task(s)!!)
+            Offline.note(s) != null -> append("notes", Offline.note(s)!!)
+            Offline.list(s) -> list("tasks")
+            Offline.recall(s) -> list("notes")
+            Offline.time(s) -> java.text.DateFormat.getTimeInstance().format(java.util.Date())
+            Offline.date(s) -> java.text.DateFormat.getDateInstance().format(java.util.Date())
+            else -> null
+        }
+    }
+
+    @Synchronized
+    fun complete(context: Context, expected: String, index: Int): Boolean {
+        if (Vault.get(context, "tasks") != expected) return false
+        val tasks = JSONArray(expected)
+        if (index !in 0 until tasks.length()) return false
+        tasks.remove(index)
+        Vault.put(context, "tasks", tasks.toString())
+        return true
+    }
 }

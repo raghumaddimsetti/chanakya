@@ -1,0 +1,89 @@
+package ai.chanakya.astra
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.*
+import android.view.View
+import kotlin.math.*
+
+enum class VoicePhase {
+    OFF,
+    STARTING,
+    STANDBY,
+    LISTENING,
+    THINKING,
+    SPEAKING,
+    ERROR,
+}
+
+class Orb(context: Context) : View(context) {
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Path()
+    private val sphere =
+        RadialGradient(
+            -23f,
+            -32f,
+            111f,
+            intArrayOf(
+                0xffc6ffff.toInt(),
+                0xff51ddef.toInt(),
+                0xff3957ea.toInt(),
+                0xff16123f.toInt(),
+            ),
+            floatArrayOf(0f, .24f, .65f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    private val glow = RadialGradient(0f, 0f, 119f, 0x773576ff, 0x003576ff, Shader.TileMode.CLAMP)
+    var phase = VoicePhase.OFF
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    override fun onDraw(c: Canvas) {
+        val moving = ValueAnimator.areAnimatorsEnabled()
+        val t = if (moving) (drawingTime % 62832L) / 1000f else 0f
+        val accent =
+            when (phase) {
+                VoicePhase.LISTENING -> 0xff58ffd3
+                VoicePhase.THINKING -> 0xffcd98ff
+                VoicePhase.SPEAKING -> 0xffffcf84
+                VoicePhase.ERROR -> 0xffff817e
+                else -> 0xff89eaff
+            }.toInt()
+        c.translate(width / 2f, height / 2f)
+        val scale = min(width, height) / 240f
+        c.scale(scale, scale)
+        ink.style = Paint.Style.FILL
+        ink.shader = glow
+        c.drawCircle(0f, 0f, 119f, ink)
+        ink.shader = sphere
+        c.drawCircle(0f, 0f, 65f + 2 * sin(t * 2), ink)
+        ink.shader = null
+        ink.style = Paint.Style.STROKE
+        ink.color = accent
+        ink.strokeWidth = 1f
+        for (k in 0..12) {
+            line.reset()
+            ink.alpha = 55 + k * 10
+            for (i in 0..128) {
+                val a = i * PI.toFloat() / 64
+                val r = 72 + k * 1.25f + 5 * sin(3 * a + t + k * .29f) + 3 * cos(5 * a - t * 2)
+                val x = r * cos(a)
+                val y = r * sin(a)
+                if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
+            }
+            c.drawPath(line, ink)
+        }
+        ink.alpha = 255
+        ink.strokeCap = Paint.Cap.ROUND
+        ink.strokeWidth = 4f
+        ink.color = Color.WHITE
+        for (i in -3..3) {
+            val amp = if (phase == VoicePhase.SPEAKING || phase == VoicePhase.LISTENING) 9f else 2f
+            val h = 4f + (3 - abs(i)) * 4 + amp * (1 + sin(t * 4 + i * 2))
+            c.drawLine(i * 8f, -h, i * 8f, h, ink)
+        }
+        if (moving && isShown()) postInvalidateDelayed(33)
+    }
+}

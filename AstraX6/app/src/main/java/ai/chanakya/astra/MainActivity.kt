@@ -1,44 +1,616 @@
 package ai.chanakya.astra
+
+import android.Manifest
 import android.app.Activity
-import android.os.Bundle
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.*
+import android.view.*
 import android.widget.*
-import android.view.Gravity
-import android.Manifest
-class MainActivity: Activity() {
- override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState)
- val layout=LinearLayout(this).apply { orientation=1; gravity=Gravity.CENTER; setPadding(36,36,36,36); setBackgroundColor(Color.rgb(9,19,34)) }
- fun label(s:String,size:Float)=TextView(this).apply { text=s; textSize=size; gravity=Gravity.CENTER; setTextColor(Color.rgb(232,199,132)); layout.addView(this) }
- label("CHANAKYA",32f); label("ASTRA X 6 • Voice assistant",16f); label("◉",110f); label("Your voice. Your intelligence.",20f)
- val langs=arrayOf("English","Telugu","Hindi"); val codes=arrayOf("en-IN","te-IN","hi-IN")
- val prefs=getSharedPreferences("settings",0)
- Brain.preference=try{Vault.get(this,"ai_preference").orEmpty()}catch(e:Exception){""}
- val spinner=Spinner(this); spinner.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,langs); spinner.setSelection(codes.indexOf(prefs.getString("language","en-IN")).coerceAtLeast(0)); layout.addView(spinner)
- label("Experimental voice standby. After activation, spoken commands may be sent to Gemini if connected.",14f)
- val relation=Spinner(this);val roles=arrayOf("Friend","Brother","Sister","Mentor","Respectful elder");relation.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,roles);relation.setSelection(roles.indexOf(prefs.getString("relationship","Friend")).coerceAtLeast(0));layout.addView(relation)
- val key=EditText(this).apply{hint="Personal Gemini API key (session only)";inputType=129};layout.addView(key)
- val model=EditText(this).apply{setText(Brain.model);hint="Gemini model ID"};layout.addView(model)
- layout.addView(Button(this).apply{text="Connect AI for this session";setOnClickListener{Brain.key=key.text.toString().trim();Brain.model=model.text.toString().trim();key.text.clear();Toast.makeText(this@MainActivity,"Key set; connection verified on first request",Toast.LENGTH_LONG).show()}})
- layout.addView(Button(this).apply{text="Clear AI conversation";setOnClickListener{Thread{Brain.clear()}.start()}})
- layout.addView(Button(this).apply{text="Unlock private tasks and notes";setOnClickListener{Advanced.unlock(this@MainActivity)}})
- layout.addView(Button(this).apply{text="Delete saved tasks";setOnClickListener{Vault.remove(this@MainActivity,"tasks");getSharedPreferences("tasks",0).edit().clear().apply()}})
+import org.json.JSONArray
 
- layout.addView(Button(this).apply{text="Delete private notes";setOnClickListener{Vault.remove(this@MainActivity,"notes")}})
- layout.addView(Button(this).apply{text="Emergency and scam help";setOnClickListener{android.app.AlertDialog.Builder(this@MainActivity).setTitle("Safety").setMessage("Emergency: 112. Financial cyber fraud: 1930. Never share OTP or PIN.").setPositiveButton("Open dialer 1930"){_,_->startActivity(Intent(Intent.ACTION_DIAL,android.net.Uri.parse("tel:1930")))}.setNegativeButton("Close",null).show()}})
- layout.addView(Button(this).apply{text="Analyze photo or screenshot with AI";setOnClickListener{android.app.AlertDialog.Builder(this@MainActivity).setMessage("The selected image will be sent to Gemini for analysis. Continue only if you have permission to share it.").setPositiveButton("Choose image"){_,_->Advanced.pick(this@MainActivity)}.setNegativeButton("Cancel",null).show()}})
- layout.addView(Button(this).apply{text="Capture photo for AI";setOnClickListener{android.app.AlertDialog.Builder(this@MainActivity).setMessage("Capture a photo and send it to Gemini? Only photograph content you may share.").setPositiveButton("Continue"){_,_->try{Extensions.camera(this@MainActivity)}catch(e:Exception){Toast.makeText(this@MainActivity,"Camera unavailable",Toast.LENGTH_LONG).show()}}.setNegativeButton("Cancel",null).show()}})
- layout.addView(Button(this).apply{text="Open smart home dashboard";setOnClickListener{try{Extensions.home(this@MainActivity)}catch(e:Exception){Toast.makeText(this@MainActivity,"Browser unavailable",Toast.LENGTH_LONG).show()}}})
- layout.addView(Button(this).apply{text="Save AI preference (encrypted)";setOnClickListener{val field=EditText(this@MainActivity);android.app.AlertDialog.Builder(this@MainActivity).setTitle("Preference for future AI requests").setMessage("This preference will be sent to Gemini with your questions. Do not enter secrets.").setView(field).setPositiveButton("Save"){_,_->try{val v=AgentPolicy.memory(field.text.toString());Vault.put(this@MainActivity,"ai_preference",v);Brain.preference=v}catch(e:Exception){Toast.makeText(this@MainActivity,"Storage unavailable",Toast.LENGTH_LONG).show()}}.setNegativeButton("Cancel",null).show()}})
- layout.addView(Button(this).apply{text="Clear AI preference";setOnClickListener{Vault.remove(this@MainActivity,"ai_preference");Brain.preference=""}})
- layout.addView(Button(this).apply { text="Enable voice standby"; setOnClickListener { prefs.edit().putString("language",codes[spinner.selectedItemPosition]).putString("relationship",roles[relation.selectedItemPosition]).apply(); if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),1) else startVoice() } })
- layout.addView(Button(this).apply { text="Stop microphone"; setOnClickListener { stopService(Intent(this@MainActivity,VoiceService::class.java)) } }); setContentView(ScrollView(this).apply{addView(layout)}); if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),2)
- }
- override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK)return
- if(requestCode==81){val msg=try{Brain.local(this,"list tasks")+"\n\n"+Brain.local(this,"recall notes")}catch(e:Exception){"Private storage unavailable"};android.app.AlertDialog.Builder(this).setTitle("Private memory").setMessage(msg).setPositiveButton("Close",null).show()}
- if(requestCode in 82..83 && data!=null){val lang=getSharedPreferences("settings",0).getString("language","en-IN")?:"en-IN";Thread{val reply=try{Brain.ask("Describe this image and explain any visible text. State uncertainty.",lang,"Friend",if(requestCode==83) Extensions.thumbnail(data) else Advanced.image(this,data))}catch(e:Exception){"Image analysis failed. Check connection and AI settings."};runOnUiThread{if(!isFinishing)android.app.AlertDialog.Builder(this).setTitle("Vision analysis").setMessage(reply).setPositiveButton("Close",null).show()}}.start()}
- }
- private fun startVoice(){ startForegroundService(Intent(this,VoiceService::class.java)) }
- override fun onRequestPermissionsResult(r:Int,p:Array<out String>,g:IntArray){ super.onRequestPermissionsResult(r,p,g); if(r==1 && g.firstOrNull()==PackageManager.PERMISSION_GRANTED) startVoice() }
+class MainActivity : Activity() {
+    private val prefs by lazy { getSharedPreferences("settings", 0) }
+    private val codes = arrayOf("en-IN", "te-IN", "hi-IN")
+    private val roles =
+        arrayOf("Friend", "Brother", "Sister", "Younger sibling", "Respectful elder", "Mentor")
+    private val blue = Color.rgb(124, 223, 255)
+    private val muted = Color.rgb(166, 184, 211)
+    private val panel = Color.rgb(21, 32, 54)
+    private lateinit var body: LinearLayout
+    private var page = 0
+    private var direct = false
+    private var privateDialog: AlertDialog? = null
+    private var timer: CountDownTimer? = null
+
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    private fun tr(en: String, te: String, hi: String) =
+        when (prefs.getString("language", "en-IN")) {
+            "te-IN" -> te
+            "hi-IN" -> hi
+            else -> en
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        Brain.preference =
+            runCatching { Vault.get(this, "ai_preference").orEmpty() }.getOrDefault("")
+        direct = savedInstanceState?.getBoolean("direct") ?: false
+        render(savedInstanceState?.getInt("tab") ?: 0)
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        out.putInt("tab", page)
+        out.putBoolean("direct", direct)
+        super.onSaveInstanceState(out)
+    }
+
+    override fun onStop() {
+        privateDialog?.dismiss()
+        VoiceService.observer = null
+        super.onStop()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (page == 0) render(0)
+    }
+
+    override fun onDestroy() {
+        timer?.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBackPressed() {
+        if (page != 0) render(0) else super.onBackPressed()
+    }
+
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun surface(fill: Int) =
+        GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(18).toFloat()
+            setStroke(dp(1), 0x204caaff)
+        }
+
+    private fun label(
+        s: String,
+        size: Int = 16,
+        color: Int = Color.WHITE,
+        center: Boolean = false,
+    ) =
+        TextView(this).apply {
+            text = s
+            textSize = size.toFloat()
+            setTextColor(color)
+            gravity = if (center) Gravity.CENTER else Gravity.START
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+            body.addView(this, -1, -2)
+        }
+
+    private fun tile(s: String, active: Boolean = false, action: () -> Unit) =
+        Button(this).apply {
+            text = s
+            isAllCaps = false
+            textSize = 15f
+            minHeight = dp(54)
+            minWidth = 0
+            setPadding(dp(6), dp(10), dp(6), dp(10))
+            setTextColor(if (active) Color.rgb(6, 25, 48) else Color.WHITE)
+            background =
+                android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x445abaff),
+                    surface(if (active) blue else panel),
+                    null,
+                )
+            setOnClickListener { action() }
+        }
+
+    private fun row(vararg items: View): LinearLayout =
+        LinearLayout(this).apply {
+            for (v in items) addView(
+                v,
+                LinearLayout.LayoutParams(0, -1, 1f).apply {
+                    setMargins(dp(4), dp(5), dp(4), dp(5))
+                },
+            )
+        }
+
+    private fun button(s: String, action: () -> Unit) {
+        body.addView(row(tile(s, false, action)))
+    }
+
+    private fun render(index: Int) {
+        page = index
+        VoiceService.observer = null
+        timer?.cancel()
+        val root =
+            column().apply {
+                fitsSystemWindows = true
+                setBackgroundColor(Color.rgb(7, 14, 29))
+                setPadding(dp(12), dp(14), dp(12), dp(10))
+            }
+        body = column().apply { setPadding(dp(6), dp(6), dp(6), dp(18)) }
+        root.addView(
+            ScrollView(this).apply { addView(body) },
+            -1,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+        root.getChildAt(0).layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        val tabs =
+            listOf(
+                tr("Home", "హోమ్", "होम"),
+                tr("Today", "ఈరోజు", "आज"),
+                tr("Settings", "సెట్టింగ్స్", "सेटिंग्स"),
+            )
+        root.addView(
+            row(*tabs.mapIndexed { i, s -> tile(s, i == page) { render(i) } }.toTypedArray())
+        )
+        setContentView(root)
+        label("C H A N A K Y A    /    ASTRA X", 13, blue, true)
+        when (page) {
+            0 -> home()
+            1 -> today()
+            2 -> settings()
+            3 -> vision()
+        }
+    }
+
+    private fun home() {
+        label(tr("How can I help?", "ఎలా సహాయం చేయాలి?", "कैसे मदद करूँ?"), 28, Color.WHITE, true)
+        val orb = Orb(this)
+        body.addView(orb, -1, dp(238))
+        val status = label("", 15, blue, true)
+        val talk = tile("", true) { voice(true) }
+        orb.setOnClickListener { talk.performClick() }
+        body.addView(row(talk))
+        val update: (VoicePhase) -> Unit = { phase ->
+            orb.phase = phase
+            status.text =
+                when (phase) {
+                    VoicePhase.OFF ->
+                        if (Brain.key.isBlank()) "Local commands  ·  Mic off"
+                        else "AI configured  ·  Mic off"
+                    VoicePhase.STARTING -> "Starting microphone…"
+                    VoicePhase.STANDBY -> "Say “Chanakya”"
+                    VoicePhase.LISTENING -> tr("Listening…", "వింటున్నాను…", "सुन रहा हूँ…")
+                    VoicePhase.THINKING -> tr("Thinking…", "ఆలోచిస్తున్నాను…", "सोच रहा हूँ…")
+                    VoicePhase.SPEAKING -> tr("Speaking…", "మాట్లాడుతున్నాను…", "बोल रहा हूँ…")
+                    VoicePhase.ERROR -> "Voice unavailable. Check on-device speech support."
+                }
+            talk.text =
+                if (phase == VoicePhase.OFF || phase == VoicePhase.ERROR)
+                    tr("Tap to speak", "మాట్లాడండి", "बोलें")
+                else tr("Stop microphone", "మైక్ ఆపండి", "माइक बंद करें")
+            orb.contentDescription = talk.text
+        }
+        VoiceService.observer = update
+        update(VoiceService.phase)
+        label("QUICK ACTIONS", 12, muted)
+        body.addView(row(tile("Vision") { render(3) }, tile("Guardian") { guardian() }))
+        body.addView(
+            row(
+                tile(tr("Tasks", "పనులు", "कार्य")) { Advanced.unlock(this) },
+                tile("Focus • 25 min") { render(1) },
+            )
+        )
+        button("Sarkari Mitra") { scheme() }
+    }
+
+    private fun voice(now: Boolean) {
+        if (VoiceService.phase !in listOf(VoicePhase.OFF, VoicePhase.ERROR)) {
+            stopService(Intent(this, VoiceService::class.java))
+            return
+        }
+        direct = now
+        AlertDialog.Builder(this)
+            .setTitle(if (now) "Speak now" else "Voice standby")
+            .setMessage(
+                "On-device recognition uses your microphone until stopped. " +
+                    (if (now) "Speak without a wake word. " else "Say Chanakya to begin. ") +
+                    "Follow-ups stay active for 90 seconds. With AI configured, unmatched requests go to Gemini. Stop with the mic button."
+            )
+            .setPositiveButton("Continue") { _, _ ->
+                val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
+                if (Build.VERSION.SDK_INT >= 33)
+                    permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+                if (
+                    permissions.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                )
+                    requestPermissions(permissions.toTypedArray(), 1)
+                else startVoice()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun startVoice() {
+        startForegroundService(
+            Intent(this, VoiceService::class.java).setAction(if (direct) "TALK" else "WAKE")
+        )
+    }
+
+    override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
+        super.onRequestPermissionsResult(r, p, g)
+        if (r == 1 && g.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoice()
+        else toast("Microphone permission needed for voice.")
+    }
+
+    private fun today() {
+        label(tr("Today", "ఈరోజు", "आज"), 28)
+        label(
+            java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL)
+                .format(java.util.Date()),
+            14,
+            muted,
+        )
+        label("FOCUS SESSION", 13, blue, true)
+        val clock = label("25:00", 54, Color.WHITE, true)
+        val remaining = prefs.getLong("focusEnd", 0) - System.currentTimeMillis()
+        if (remaining > 0) {
+            timer =
+                object : CountDownTimer(remaining, 500) {
+                        override fun onTick(ms: Long) {
+                            val seconds = (ms + 999) / 1000
+                            clock.text = "%02d:%02d".format(seconds / 60, seconds % 60)
+                        }
+
+                        override fun onFinish() {
+                            render(1)
+                        }
+                    }
+                    .start()
+            button("End session") {
+                prefs.edit().remove("focusEnd").apply()
+                render(1)
+            }
+        } else {
+            if (prefs.contains("focusEnd")) clock.text = "Well done!"
+            button("Start 25 minutes") {
+                prefs.edit().putLong("focusEnd", System.currentTimeMillis() + 1500000L).apply()
+                render(1)
+            }
+        }
+        label("The countdown continues away from this screen. No alarm will sound.", 14, muted)
+        label("Private workspace", 21)
+        button("+  Add task") {
+            input("New task") { value ->
+                toast(
+                    runCatching {
+                            Brain.local(this, "add task " + value)?.let {
+                                if (it.startsWith("Saved:")) "Task saved" else it
+                            } ?: "Unable to save"
+                        }
+                        .getOrDefault("Storage unavailable")
+                )
+            }
+        }
+        button("Unlock tasks & notes") { Advanced.unlock(this) }
+    }
+
+    private fun input(title: String, submit: (String) -> Unit) {
+        val field =
+            EditText(this).apply {
+                hint = title
+                filters = arrayOf(android.text.InputFilter.LengthFilter(1000))
+            }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(field)
+            .setPositiveButton("Continue") { _, _ ->
+                val value = field.text.toString().trim()
+                if (value.isNotEmpty()) submit(value)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun workspace() {
+        try {
+            val raw = Vault.get(this, "tasks") ?: "[]"
+            val tasks = JSONArray(raw)
+            val list = column()
+            list.addView(
+                TextView(this).apply {
+                    text = "Tap a completed task to remove it."
+                    setPadding(24, 20, 24, 20)
+                }
+            )
+            val dialog =
+                AlertDialog.Builder(this)
+                    .setTitle("Open tasks • " + tasks.length())
+                    .setView(ScrollView(this).apply { addView(list) })
+                    .setPositiveButton("Close", null)
+                    .create()
+            for (i in 0 until tasks.length()) {
+                list.addView(
+                    tile(tasks.getString(i)) {
+                        dialog.dismiss()
+                        AlertDialog.Builder(this)
+                            .setTitle("Mark complete?")
+                            .setMessage("Remove this task from your list?")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Complete") { _, _ ->
+                                val saved =
+                                    runCatching { Brain.complete(this, raw, i) }.getOrDefault(false)
+                                toast(
+                                    if (saved) "Task completed"
+                                    else "List changed or unavailable. Unlock again."
+                                )
+                            }
+                            .show()
+                    }
+                )
+            }
+            list.addView(
+                TextView(this).apply {
+                    text = "NOTES\n\n" + Brain.local(this@MainActivity, "recall notes")
+                    setPadding(24, 32, 24, 24)
+                }
+            )
+            privateDialog = dialog
+            dialog.show()
+        } catch (e: Exception) {
+            toast("Private storage unavailable")
+        }
+    }
+
+    private fun scheme() {
+        if (Brain.key.isBlank()) {
+            toast("Configure Gemini in Settings first.")
+            render(2)
+            return
+        }
+        input("Scheme question • sent to Gemini. Omit IDs and bank details.") { q ->
+            val lang = prefs.getString("language", "en-IN") ?: "en-IN"
+            val role = prefs.getString("relationship", "Friend") ?: "Friend"
+            val dialog =
+                AlertDialog.Builder(this)
+                    .setTitle("Sarkari Mitra")
+                    .setMessage("Checking your question…")
+                    .setPositiveButton("Close", null)
+                    .show()
+            Thread {
+                    val answer =
+                        runCatching {
+                                Brain.ask(
+                                    "Government scheme question. Ask for missing eligibility details, never guarantee approval, do not invent links. " +
+                                        q,
+                                    lang,
+                                    role,
+                                )
+                            }
+                            .getOrDefault("AI unavailable. Try again later.")
+                    runOnUiThread {
+                        if (dialog.isShowing && !isDestroyed)
+                            dialog.setMessage(
+                                answer + "\n\nVerify current rules on the official portal."
+                            )
+                    }
+                }
+                .start()
+        }
+    }
+
+    private fun settings() {
+        label("Settings", 27)
+        label("Assistant language", 15, blue)
+        fun selector(options: Array<String>, choice: Int) =
+            Spinner(this).apply {
+                adapter =
+                    ArrayAdapter(
+                        this@MainActivity,
+                        android.R.layout.simple_spinner_dropdown_item,
+                        options,
+                    )
+                setSelection(choice.coerceAtLeast(0))
+                minimumHeight = dp(50)
+                body.addView(this)
+            }
+        val language =
+            selector(
+                arrayOf("English", "తెలుగు", "हिन्दी"),
+                codes.indexOf(prefs.getString("language", "en-IN")),
+            )
+        label("How should I address you?", 15, blue)
+        val role = selector(roles, roles.indexOf(prefs.getString("relationship", "Friend")))
+        button("Save preferences") {
+            prefs
+                .edit()
+                .putString("language", codes[language.selectedItemPosition])
+                .putString("relationship", roles[role.selectedItemPosition])
+                .apply()
+            toast("Saved. Restart voice for language changes.")
+            render(0)
+        }
+        label("Voice", 20)
+        button("Start standby / stop active mic") { voice(false) }
+        label("Gemini • session only", 20)
+        label("AI requests include recent chat context and your saved AI preference.", 14, muted)
+        val key =
+            EditText(this).apply {
+                hint = "Personal API key"
+                inputType = 129
+                isSaveEnabled = false
+                body.addView(this)
+            }
+        val model =
+            EditText(this).apply {
+                hint = "Model ID"
+                setText(Brain.model)
+                body.addView(this)
+            }
+        button("Connect for this session") {
+            if (key.text.isBlank() || model.text.isBlank()) toast("Enter a key and model ID")
+            else {
+                Brain.model = model.text.toString().trim()
+                Brain.key = key.text.toString().trim()
+                key.text.clear()
+                toast("Configured. Connection checked on first request.")
+            }
+        }
+        button("Disconnect & clear chat") {
+            Brain.key = ""
+            Thread { Brain.clear() }.start()
+            toast("Disconnected")
+        }
+        label("Memory & data", 20)
+        button("Unlock tasks and notes") { Advanced.unlock(this) }
+        button("Save AI preference") {
+            val field = EditText(this@MainActivity)
+            android.app.AlertDialog.Builder(this@MainActivity)
+                .setTitle("Preference for future AI requests")
+                .setMessage(
+                    "This preference will be sent to Gemini with your questions. Do not enter secrets."
+                )
+                .setView(field)
+                .setPositiveButton("Save") { _, _ ->
+                    try {
+                        val v = AgentPolicy.memory(field.text.toString())
+                        Vault.put(this@MainActivity, "ai_preference", v)
+                        Brain.preference = v
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, "Storage unavailable", Toast.LENGTH_LONG)
+                            .show()
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        button("Clear AI preference") {
+            AlertDialog.Builder(this)
+                .setTitle("Clear AI preference?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Confirm") { _, _ ->
+                    Vault.remove(this@MainActivity, "ai_preference")
+                    Brain.preference = ""
+                }
+                .show()
+        }
+        button("Clear conversation") { Thread { Brain.clear() }.start() }
+        button("Delete all tasks") {
+            AlertDialog.Builder(this)
+                .setTitle("Delete all tasks?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Confirm") { _, _ ->
+                    Vault.remove(this@MainActivity, "tasks")
+                    getSharedPreferences("tasks", 0).edit().clear().apply()
+                }
+                .show()
+        }
+        button("Delete all notes") {
+            AlertDialog.Builder(this)
+                .setTitle("Delete all notes?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Confirm") { _, _ -> Vault.remove(this@MainActivity, "notes") }
+                .show()
+        }
+        button("Open smart home dashboard") {
+            try {
+                Extensions.home(this@MainActivity)
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Browser unavailable", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun guardian() {
+        android.app.AlertDialog.Builder(this@MainActivity)
+            .setTitle("Safety")
+            .setMessage("Emergency: 112. Financial cyber fraud: 1930. Never share OTP or PIN.")
+            .setPositiveButton("Open dialer 1930") { _, _ ->
+                startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:1930")))
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun vision() {
+        label("Vision", 28)
+        label(
+            "Choose a photo or screenshot to describe it and explain visible text. Images are sent to Gemini.",
+            16,
+            muted,
+        )
+        button("Capture photo") {
+            if (Brain.key.isBlank()) {
+                toast("Configure Gemini first")
+                render(2)
+            } else {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setMessage(
+                        "Capture a photo and send it to Gemini? Only photograph content you may share."
+                    )
+                    .setPositiveButton("Continue") { _, _ ->
+                        try {
+                            Extensions.camera(this@MainActivity)
+                        } catch (e: Exception) {
+                            Toast.makeText(
+                                    this@MainActivity,
+                                    "Camera unavailable",
+                                    Toast.LENGTH_LONG,
+                                )
+                                .show()
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+        button("Choose photo or screenshot") {
+            if (Brain.key.isBlank()) {
+                toast("Configure Gemini first")
+                render(2)
+            } else {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setMessage(
+                        "The selected image will be sent to Gemini for analysis. Continue only if you have permission to share it."
+                    )
+                    .setPositiveButton("Choose image") { _, _ -> Advanced.pick(this@MainActivity) }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        if (requestCode == 81) workspace()
+        if (requestCode in 82..83 && data != null) {
+            val lang = getSharedPreferences("settings", 0).getString("language", "en-IN") ?: "en-IN"
+            Thread {
+                    val reply =
+                        try {
+                            Brain.ask(
+                                "Describe this image and explain any visible text. State uncertainty.",
+                                lang,
+                                getSharedPreferences("settings", 0)
+                                    .getString("relationship", "Friend") ?: "Friend",
+                                if (requestCode == 83) Extensions.thumbnail(data)
+                                else Advanced.image(this, data),
+                            )
+                        } catch (e: Exception) {
+                            "Image analysis failed. Check connection and AI settings."
+                        }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed)
+                            android.app.AlertDialog.Builder(this)
+                                .setTitle("Vision analysis")
+                                .setMessage(reply)
+                                .setPositiveButton("Close", null)
+                                .show()
+                    }
+                }
+                .start()
+        }
+    }
 }

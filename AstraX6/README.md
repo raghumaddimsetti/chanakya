@@ -1,3 +1,20 @@
+# Chanakya Astra X 0.7 • Android prototype
+
+Open the AstraX6 directory in Android Studio. Use SDK 35, JDK 17 and Gradle 8.9. No wrapper or APK is bundled.
+
+- Home has a live voice orb. Tap to start a conversation directly. Tap again to stop the microphone. Settings also offers wake-word standby. Both require Android 12+ with an available on-device speech recognizer.
+- Today includes a silent 25-minute countdown that stores its end time locally. Add tasks here or by voice. Confirm your device credential to review tasks and notes. Completing a task removes it after confirmation.
+- Settings saves the assistant language and address style. The UI is partially localized. Connect a personal Gemini key for this session to use Vision or Sarkari Mitra. AI requests share recent conversation context. Guardian opens safety information and a dialer shortcut.
+- Screenshot protection is enabled in the app. Test with sample data.
+
+## Device checks before release
+
+Try microphone denial and retry, standby and direct talk, notification stop, switching languages, and missing on-device recognition. Check focus countdown after rotation and process restart. Test credential cancellation, duplicate tasks, changed lists and deletion confirmation. Check large fonts, TalkBack, camera cancellation and offline AI failures.
+
+Kotlin compilation against Android 15 framework classes and the 26 existing JVM assertions were checked. Android packaging and physical-device behavior remain unverified.
+
+## Historical release notes
+
 # Chanakya Astra X 0.2 — experimental native source
 Open in Android Studio with SDK 35, JDK 17 and compatible Gradle. No wrapper or APK included. Grant microphone and notification permissions, enter your own Gemini key and model ID, choose language and relationship, enable standby while activity is visible. Say Chanakya, wait for greeting, then speak. Say goodbye to return to standby. English local commands: add task ..., list tasks, what time is it. Stop microphone via app or notification. AI key and last six conversation turns are held in process memory; after activation text is sent to Google when connected. Tasks are unencrypted local preferences; use sample data only. Clear conversation and tasks separately. Model availability and billing depend on account. This uses text Gemini REST plus Android TTS, not Gemini Live. Repeated on-device speech recognition is experimental, not dedicated low-power wake word; screen-off behavior and battery unverified. Android 12+ with installed on-device recognizer required. No compilation or device tests performed. Pending: dedicated wake word, neural duplex voice, encrypted long-term memory, vision, screen sharing, scam analysis, education, finance, government and farmer data, creator, smart home, reminders, offline model, multi-agent and production backend. No fake implementations of these features.
 
