@@ -42,7 +42,7 @@ object Brain {
         return String(cipher.doFinal(Base64.decode(data,0)))
     }
     data class Answer(val text:String,val route:Route)
-    private val history=ArrayDeque<JSONObject>()
+    private val history=Conversation<JSONObject>()
     private const val prompt="""You are Chanakya AI, a deeply empathetic, wise Telugu elder sibling and guardian. Detect the user's exact emotion and situation from their words and respond in natural, conversational Telugu (2-3 short sentences max):
 - If ANGRY/IMPULSIVE: Speak ultra-calmly, validate their anger without judging, stop them from sending angry messages/calls, and guide them to breathe.
 - If HEARTBROKEN/SAD (love/family betrayal): Speak with deep warmth and affection like a caring mother/brother, remind them of their self-worth, and encourage calling a loved one.
@@ -63,7 +63,7 @@ object Brain {
             fun parts(value:String)=JSONObject().put("parts",JSONArray().put(JSONObject().put("text",value)))
             val question=parts(text).put("role","user")
             val previous=JSONArray()
-            history.forEach { previous.put(it) }
+            history.snapshot().forEach { previous.put(it) }
             val body=if(direct) {
                 conn.setRequestProperty("x-goog-api-key",api)
                 JSONObject().put("system_instruction",parts(prompt))
@@ -89,19 +89,8 @@ object Brain {
                 JSONObject(raw)
             }
             val reply=parsed.getString("text").trim().also { require(it.isNotEmpty()) }
-            val local=route(words)
-            val mood=when {
-                local in listOf(Route.CRISIS,Route.SCAM,Route.RECORD,Route.VISION,Route.CROP) -> local
-                else -> when(parsed.optString("mood")) {
-                    "ANGRY","SAD" -> Route.CALM
-                    "SCAM","DANGER" -> Route.SCAM
-                    "NORMAL","HAPPY" -> Route.TALK
-                    else -> local
-                }
-            }
-            history.addLast(question)
-            history.addLast(parts(reply.take(2000)).put("role","model"))
-            while(history.size>6) history.removeFirst()
+            val mood=responseRoute(route(words),parsed.optString("mood"))
+            history.remember(question,parts(reply.take(2000)).put("role","model"))
             return Answer(reply,mood)
         } finally { conn.disconnect() }
     }

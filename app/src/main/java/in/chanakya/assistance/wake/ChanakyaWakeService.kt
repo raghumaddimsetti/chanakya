@@ -132,8 +132,8 @@ class ChanakyaWakeService:Service() {
                         if(final) { val words=options.firstOrNull().orEmpty().trim(); if(words.isEmpty()) idle() else answer(words) }
                     } else {
                         val heard=options.firstOrNull { hot.containsMatchIn(it) }
-                        if(heard!=null) {
-                            val tail=if(final) heard.substring(hot.find(heard)!!.range.last+1).trim(' ',',','.') else ""
+                        if(heard!=null && final) {
+                            val tail=heard.substring(hot.find(heard)!!.range.last+1).trim(' ',',','.')
                             wake(tail)
                         } else if(final) restart(false,250)
                     }
@@ -152,8 +152,9 @@ class ChanakyaWakeService:Service() {
                         failures=0; if(command) idle() else restart(false,350);return
                     }
                     if(error in 12..13) {
-                        if(language=="te-IN") {
-                            if(command) commandLanguage="en-IN" else wakeLanguage="en-IN"
+                        val nextLanguage=retryLanguage(language,error)
+                        if(nextLanguage!=null) {
+                            if(command) commandLanguage=nextLanguage else wakeLanguage=nextLanguage
                             restart(command,300)
                         } else if(command) {
                             message="Speech error $error. Try typing in Talk."
@@ -202,6 +203,13 @@ class ChanakyaWakeService:Service() {
             Route.RECORD->"రికార్డింగ్ కోసం సమ్మతి నిర్ధారించండి."
             Route.VISION,Route.CROP->"విజన్ ఐ సిద్ధంగా ఉంది."
             else->"ఒక్క క్షణం…"
+        }
+        if(destination==Route.VISION || destination==Route.CROP) {
+            complete=true
+            surface()
+            (WakeApp.visible as? WakeScreen)?.dispatch()
+            idle()
+            return
         }
         val critical=destination==Route.CRISIS || destination==Route.SCAM
         val token=epoch

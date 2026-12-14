@@ -19,7 +19,7 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y espeak-ng
       - run: python3 tools/generate-offline-audio.py
       - run: node --test backend/*.test.mjs
-      - run: gradle --no-daemon :app:assembleDebug
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
         env:
           CHANAKYA_API_URL: ${{ vars.CHANAKYA_API_URL }}
       - uses: actions/upload-artifact@v4

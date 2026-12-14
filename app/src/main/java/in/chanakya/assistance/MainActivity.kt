@@ -298,8 +298,9 @@ class MainActivity : Activity() {
                     if (token != generation || recognizer !== session) return
                     recognizer = null
                     session.destroy()
-                    if(error in 12..13 && language=="te-IN") {
-                        handler.postDelayed({ if(active && generation==token) listen("en-IN") },300)
+                    val nextLanguage=retryLanguage(language,error)
+                    if(nextLanguage!=null) {
+                        handler.postDelayed({ if(active && generation==token) listen(nextLanguage) },300)
                     } else status.text="Speech error $error • Tap Type a message to continue."
                 }
                 override fun onResults(results: Bundle?) {

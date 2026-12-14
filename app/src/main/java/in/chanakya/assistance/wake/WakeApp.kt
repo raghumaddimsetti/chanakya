@@ -21,15 +21,15 @@ class WakeApp:Application(),Application.ActivityLifecycleCallbacks {
 }
 enum class Route { TALK, CALM, SCAM, RECORD, VISION, CROP, CRISIS }
 fun route(words:String):Route {
-    val s=words.lowercase()
+    val s=words.lowercase().replace(Regex("""[\s,.-]+""")," ").trim()
     fun matches(vararg patterns:String)=patterns.any { s.contains(it) }
     return when {
         matches("kill myself","suicide","self harm","end my life","ఆత్మహత్య","చనిపోవా","చచ్చిపోవా","chanipovali","chachipovali")->Route.CRISIS
         matches("record che","recording che","రికార్డ్","రికార్డు","రికార్డ్ చెయ్")->Route.RECORD
-        matches("police call","పోలీస్ కాల్","పోలీసు కాల్","loan app","లోన్ యాప్","digital arrest","scam","fraud","suspicious call","otp","ఓటీపీ","ఓటిపి","స్కామ్","ఆర్థిక మోసం","డబ్బు మోసం","అనుమానాస్పద")->Route.SCAM
+        matches("police ani call","police nunchi call","పోలీస్ అని కాల్","పోలీసులమని","ఓ టి పి","o t p","police call","పోలీస్ కాల్","పోలీసు కాల్","loan app","లోన్ యాప్","digital arrest","scam","fraud","suspicious call","otp","ఓటీపీ","ఓటిపి","స్కామ్","ఆర్థిక మోసం","డబ్బు మోసం","అనుమానాస్పద")->Route.SCAM
         matches("panta aaku","crop photo","పంట ఆకు","leaf photo")->Route.CROP
-        matches("vision","na mundu","naa mundu","నా ముందు","కెమెరా","camera")->Route.VISION
-        matches("sad","heartbroken","impulsive","గుండె","ద్రోహం","బాధగా","angry","hurt","cry","betray","panic","kopam","badha","baadha","edupu","కోపం","బాధ","ఏడుపు","ఏడుస్తు","భయం","దిగులు")->Route.CALM
+        matches("open vision","vision eye","camera open","open camera","camera on","కెమెరా తెర","కెమెరా ఆన్","కెమెరా ఓపెన్","కెమెరాతో","కెమెరా చూప","కెమెరా స్టార్ట్","take a photo","what is in front of me","na mundu em","naa mundu em","నా ముందు ఏమ") || s in listOf("camera","vision","కెమెరా")->Route.VISION
+        matches("mosam ches","మోసం చేస","breakup","heart broken","చాలా బాధ","sad","heartbroken","impulsive","గుండె","ద్రోహం","బాధగా","angry","hurt","cry","betray","panic","kopam","badha","baadha","edupu","కోపం","బాధ","ఏడుపు","ఏడుస్తు","భయం","దిగులు")->Route.CALM
         else->Route.TALK
     }
 }
