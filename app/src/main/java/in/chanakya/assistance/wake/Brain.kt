@@ -27,10 +27,10 @@ object Brain {
     }
     fun save(c:Context,value:String) {
         val prefs=c.getSharedPreferences("personal_ai",0)
-        if(value.isBlank()) { prefs.edit().clear().apply(); return }
-        require(value.trim().matches(Regex("[A-Za-z0-9_-]{20,180}"))) { "Check the API key format." }
+        val trimmed = value.trim()
+        if(trimmed.isEmpty()) { prefs.edit().clear().apply(); return }
         val cipher=Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE,key())
-        val encoded=cipher.doFinal(value.trim().toByteArray())
+        val encoded=cipher.doFinal(trimmed.toByteArray())
         prefs.edit().putString("data",Base64.encodeToString(encoded,Base64.NO_WRAP))
             .putString("iv",Base64.encodeToString(cipher.iv,Base64.NO_WRAP)).apply()
     }

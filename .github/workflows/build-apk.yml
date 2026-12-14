@@ -16,6 +16,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          cache-disabled: true
       - run: sudo apt-get update -qq && sudo apt-get install -y espeak-ng
       - run: python3 tools/generate-offline-audio.py
       - run: node --test backend/*.test.mjs
@@ -26,4 +27,31 @@ jobs:
         with:
           name: chanakya-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Build personal APK with repository secret
+        if: github.ref == 'refs/heads/main'
+        id: personal
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CHANAKYA_API_URL: ${{ vars.CHANAKYA_API_URL }}
+        run: |
+          if [[ -z "${GEMINI_API_KEY//[[:space:]]/}" ]]; then
+            echo "::warning::GEMINI_API_KEY is empty or unavailable"
+            exit 0
+          fi
+          gradle --no-daemon --no-build-cache :app:assembleDebug
+          python3 - <<'PY'
+          import os, pathlib, zipfile
+          key = os.environ["GEMINI_API_KEY"].strip().encode()
+          with zipfile.ZipFile('app/build/outputs/apk/debug/app-debug.apk') as apk:
+              if not any(key in apk.read(n) for n in apk.namelist() if n.endswith('.dex')):
+                  raise SystemExit('Personal key missing from compiled APK')
+          PY
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in app/build/outputs/apk/debug/app-debug.apk -out Chanakya.apk.cms .github/recipient.pem
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.personal.outputs.built == 'true'
+        with:
+          name: chanakya-personal-encrypted
+          path: Chanakya.apk.cms
           if-no-files-found: error
