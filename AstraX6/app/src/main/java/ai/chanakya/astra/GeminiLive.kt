@@ -151,7 +151,7 @@ class GeminiLive : Service() {
                     p.getString("liveModel", null) ?: "gemini-4-live",
                     p.getString("liveVoice", null) ?: "Kore",
                     p.getString("language", null) ?: "en-IN",
-                    p.getString("tone", null) ?: "warm",
+                    Brain.tone.ifBlank{p.getString("tone", null) ?: "warm"},
                 )
             val req =
                 Request.Builder()

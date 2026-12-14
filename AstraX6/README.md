@@ -1,4 +1,13 @@
-# Chanakya Hands-Free 2.1 • experimental Android build
+# Chanakya Hands-Free 2.2
+
+Home → Calls & SMS shows a local, device-credential-gated list of up to 30 recent calls or SMS senders. Tap Missed or Unread to filter those entries. To read actual messages, open the phone’s messaging app. The app queries only number or sender, time and type or read status. These lists are not stored or sent to AI. Do not share the screen with Gemini while checking sensitive information. Android restricts READ_SMS and READ_CALL_LOG. When access is unavailable, use the Phone and Messages shortcuts. This is a personal test build, not a Play Store release.
+
+Home → Projects creates a local checklist and notes. Hold a step to remove it. Project storage uses the encrypted vault. Gemini planning sends the title after confirmation, and drafting sends the title plus your request. Review drafts before appending them to notes. Export creates an unencrypted text report at your selected destination.
+
+Home → How are you feeling? lets you choose a feeling or try local keyword matching. The response style changes only after confirmation. The style is included in subsequent Gemini requests and new Live sessions until reset or process exit. It does not diagnose, infer emotions from a camera, or monitor conversations.
+
+Try “Check my calls”, “Check my messages”, “My projects” or “Mood check”. Background requests require tapping the review notification. Unlock for private actions. No voice readout of SMS or caller data.
+
 
 This test build uses application ID ai.chanakya.astra.handsfree and installs separately from Astra X 2.0. Data and connections do not migrate. Stop the old app’s microphone before testing. For voice commands use Android 12 or later with on-device speech recognition and the selected language installed.
 

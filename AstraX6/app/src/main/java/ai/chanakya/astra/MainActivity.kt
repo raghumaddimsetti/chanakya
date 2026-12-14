@@ -109,6 +109,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        phoneDesk.hide()
         VoiceService.review = null
         super.onPause()
     }
@@ -246,6 +247,8 @@ class MainActivity : Activity() {
             9 -> life()
             10 -> livePage()
             11 -> tools()
+            12 -> projectList()
+            13 -> moodPage()
         }
     }
 
@@ -322,6 +325,8 @@ class MainActivity : Activity() {
         )
         body.addView(row(tile("Life Mode") { render(9) }, tile("Study") { render(4) }))
         body.addView(row(tile("Vision") { render(3) }, tile("Guardian") { guardian() }))
+        body.addView(row(tile("Calls & SMS"){phoneMenu()},tile("Projects"){render(12)}))
+        button(tr("How are you feeling?","ఎలా అనిపిస్తోంది?","आप कैसा महसूस कर रहे हैं?")){render(13)}
         button("All tools  •  Routines, expenses, village & more") { render(11) }
         if (prefs.getBoolean("suggestions", false)) {
             val count =
@@ -395,6 +400,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
         super.onRequestPermissionsResult(r, p, g)
+        if(r==111||r==112){
+            if(g.firstOrNull()==PackageManager.PERMISSION_GRANTED)Advanced.unlock(this,r)
+            else phoneDesk.fallback(r==112)
+            return
+        }
         if(r==96){if(g.firstOrNull()==PackageManager.PERMISSION_GRANTED)train() else toast("Microphone needed for training.");return}
         if (r == 71 || r == 72) {
             if (g.isNotEmpty() && g.all { it == PackageManager.PERMISSION_GRANTED })
@@ -1823,6 +1833,10 @@ class MainActivity : Activity() {
             6 -> render(3)
             7 -> render(6)
             8 -> scheme(true)
+            9 -> phoneAccess(false)
+            10 -> phoneAccess(true)
+            11 -> render(12)
+            12 -> render(13)
         }
     }
 
@@ -2425,6 +2439,168 @@ class MainActivity : Activity() {
                     voice(false)
                 }.onFailure{toast("Could not save wake patterns.")}
             }
+        }
+    }
+    private val phoneDesk by lazy{PhoneDesk(this)}
+    private fun phoneMenu(){
+        AlertDialog.Builder(this).setTitle("Phone • private")
+            .setItems(arrayOf("Recent calls & missed calls","SMS senders & unread","Open Phone","Open Messages")){_,i->
+                if(i<2)phoneAccess(i==1) else phoneDesk.open(i==3)
+            }.show()
+    }
+    private fun phoneAccess(sms:Boolean){
+        val permission=if(sms)Manifest.permission.READ_SMS else Manifest.permission.READ_CALL_LOG
+        val code=if(sms)112 else 111
+        AlertDialog.Builder(this).setTitle(if(sms)"Check recent SMS?" else "Check recent calls?")
+            .setMessage("After device unlock, show up to 30 entries here. "+(if(sms)"Only sender, time and read status are queried. Android's SMS permission is broader." else "Only phone number, time and call type are queried.")+" These records are not saved or sent to AI.")
+            .setPositiveButton("Continue"){_,_->
+                if(checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED)Advanced.unlock(this,code)
+                else requestPermissions(arrayOf(permission),code)
+            }.setNeutralButton("Open original app"){_,_->phoneDesk.open(sms)}.setNegativeButton("Cancel",null).show()
+    }
+    private fun moodPage(){
+        label("Check in",27)
+        label("నీకు ఇప్పుడు ఎలా అనిపిస్తోంది?",19,blue)
+        label("Describe it for an offline suggestion or choose a feeling. Only the response style you confirm goes to Gemini for this session.",15,muted)
+        button("Describe how I feel"){
+            input("Type how you feel • checked locally"){words->
+                val i=CompanionTools.suggest(words)
+                if(i==null)toast("I’m not sure. Choose a feeling below if you like.")
+                else moodConfirm(i)
+            }
+        }
+        CompanionTools.feelings.forEachIndexed{i,s->button(s){moodConfirm(i)}}
+        if(Brain.tone.isNotBlank()){
+            label("Response style • "+Brain.tone,16,blue)
+            button("Talk to Chanakya"){render(8)}
+            button("Reset response style"){Brain.tone="";render(13)}
+        }
+    }
+    private fun moodConfirm(i:Int){
+        val replies=listOf("ఒకేసారి అన్నీ చేయాల్సిన అవసరం లేదు. ముందు ఒక్క చిన్న పని ఎంచుకుందామా?","నీ మాట వినడానికి ఇక్కడున్నాను. ఏం జరిగిందో చెప్పాలనుకుంటున్నావా?","కొంచెం ఆగుదాం. ఏ విషయం నిన్ను ఎక్కువగా బాధించింది?","ఆనందంగా ఉంది! ఏం జరిగిందో చెబుతావా?","కాసేపు విశ్రాంతి తీసుకుందామా? మిగతా పనుల్ని తర్వాత చూసుకుందాం.")
+        val english=listOf("Would it help to pick just one small next step?","I’m here to listen. Want to tell me what happened?","Let's pause. What bothered you most?","What made today feel good?","Would a short break help before the next task?")
+        AlertDialog.Builder(this).setTitle(CompanionTools.feelings[i]+"?")
+            .setMessage(tr(english[i],replies[i],english[i])+"\n\nUse a "+CompanionTools.tones[i]+" style in chat and the next Live session?")
+            .setPositiveButton("Yes, use this style"){_,_->Brain.tone=CompanionTools.tones[i];render(13)}
+            .setNegativeButton("Choose again",null).show()
+    }
+    private var exportText:String?=null
+    private var projectIndex=-1
+    private fun projectList(){
+        val db=try{JSONArray(Vault.get(this,"project_book")?:"[]")}catch(e:Exception){label("Project storage unavailable");return}
+        fun save(){
+            runCatching{Vault.put(this,"project_book",db.toString())}.onFailure{toast("Could not save changes")}
+            render(12)
+        }
+        label("Project studio",26)
+        if(projectIndex !in 0 until db.length()){
+            label("Local projects • "+db.length(),16,blue)
+            button("+ New project"){
+                input("Project title or goal"){title->
+                    val name=title.take(120)
+                    val steps=JSONArray()
+                    CompanionTools.outline(name).forEach{steps.put(org.json.JSONObject().put("task",it).put("done",false))}
+                    projectIndex=db.length()
+                    db.put(org.json.JSONObject().put("name",name).put("steps",steps).put("notes",""))
+                    save()
+                }
+            }
+            for(j in 0 until db.length()){
+                val obj=db.getJSONObject(j)
+                val items=obj.getJSONArray("steps")
+                val done=(0 until items.length()).count{items.getJSONObject(it).getBoolean("done")}
+                button(obj.getString("name")+"   •   $done / "+items.length()){projectIndex=j;render(12)}
+            }
+            return
+        }
+        val index=projectIndex
+        val obj=db.getJSONObject(index)
+        val title=obj.getString("name")
+        val items=obj.getJSONArray("steps")
+        val notes=obj.optString("notes")
+        val rows=(0 until items.length()).map{items.getJSONObject(it).let{step->step.getString("task") to step.getBoolean("done")}}
+        val done=rows.count{it.second}
+        button("‹ All projects"){projectIndex=-1;render(12)}
+        label(title,23)
+        label("$done of "+rows.size+" steps complete",16,blue)
+        body.addView(ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=rows.size.coerceAtLeast(1);progress=done})
+        button("Generate project steps with Gemini"){
+            if(Brain.key.isBlank()){toast("Connect Gemini first");render(8);return@button}
+            AlertDialog.Builder(this).setTitle("Share the project title with Gemini?")
+                .setMessage(title+"\n\nYour notes and checklist stay local. Review suggestions before replacing the checklist.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Generate"){_,_->
+                    val progress=AlertDialog.Builder(this).setTitle("Planning…").setNegativeButton("Cancel",null).show()
+                    privateDialog=progress
+                    Thread{
+                        val result=runCatching{Brain.ask("Give 6 specific implementation tasks for this project. One task per line, no introduction or markdown. Project title: "+title,prefs.getString("language","en-IN")?:"en-IN","Mentor",isolated=true)}.getOrNull()
+                        val steps=CompanionTools.steps(result.orEmpty())
+                        runOnUiThread{
+                            if(!progress.isShowing||isDestroyed)return@runOnUiThread
+                            progress.dismiss()
+                            if(steps.size<2){toast("No plan returned. Check Gemini settings.");return@runOnUiThread}
+                            AlertDialog.Builder(this).setTitle("Replace all steps and progress?")
+                                .setMessage(steps.joinToString("\n\n"))
+                                .setNegativeButton("Keep existing",null).setPositiveButton("Replace"){_,_->
+                                    val newSteps=JSONArray()
+                                    steps.forEach{newSteps.put(org.json.JSONObject().put("task",it).put("done",false))}
+                                    obj.put("steps",newSteps);save()
+                                }.show()
+                        }
+                    }.start()
+                }.show()
+        }
+        rows.forEachIndexed{j,pair->
+            body.addView(CheckBox(this).apply{
+                text=pair.first
+                textSize=17f
+                isChecked=pair.second
+                minimumHeight=dp(50)
+                setOnClickListener{items.getJSONObject(j).put("done",isChecked);save()}
+                setOnLongClickListener{
+                    AlertDialog.Builder(this@MainActivity).setTitle("Remove step?").setMessage(pair.first)
+                        .setNegativeButton("Cancel",null).setPositiveButton("Remove"){_,_->items.remove(j);save()}.show()
+                    true
+                }
+            })
+        }
+        button("+ Add step"){input("Next task"){s->items.put(org.json.JSONObject().put("task",s).put("done",false));save()}}
+        label("Hold a step to remove it.",14,muted)
+        label(notes.ifBlank{"No notes yet"},16)
+        button("Draft project work • Gemini"){
+            if(Brain.key.isBlank()){toast("Connect Gemini first");render(8);return@button}
+            input("What should I draft? Example: introduction, code, test cases"){request->
+                AlertDialog.Builder(this).setTitle("Share title and request with Gemini?")
+                    .setMessage(title+"\n\n"+request+"\n\nExisting notes and checklist stay local.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Send"){_,_->
+                        val progress=AlertDialog.Builder(this).setTitle("Preparing draft…").setNegativeButton("Cancel",null).show()
+                        privateDialog=progress
+                        Thread{
+                            val draft=runCatching{Brain.ask("Project title: "+title+"\nRequested deliverable: "+request+"\nWrite the actual draft. Do not invent completed tests or results.",prefs.getString("language","en-IN")?:"en-IN","Mentor",isolated=true)}.getOrNull()
+                            runOnUiThread{
+                                if(!progress.isShowing||isDestroyed)return@runOnUiThread
+                                progress.dismiss()
+                                if(draft.isNullOrBlank() || draft.startsWith("AI request failed") || draft=="Session changed."){toast("Draft unavailable. Check Gemini.");return@runOnUiThread}
+                                val view=TextView(this).apply{text=draft;setTextIsSelectable(true);setPadding(36,30,36,30);textSize=16f}
+                                privateDialog=AlertDialog.Builder(this).setTitle("Review draft").setView(ScrollView(this).apply{addView(view)})
+                                    .setNegativeButton("Discard",null).setPositiveButton("Append to notes"){_,_->
+                                        obj.put("notes",(notes+"\n\n"+draft).trim());save()
+                                    }.show()
+                            }
+                        }.start()
+                    }.show()
+            }
+        }
+        button("Edit notes"){
+            val field=EditText(this).apply{setText(notes);maxLines=8;isSaveEnabled=false}
+            AlertDialog.Builder(this).setTitle("Project notes").setView(field).setNegativeButton("Cancel",null)
+                .setPositiveButton("Save"){_,_->obj.put("notes",field.text.toString());save()}.show()
+        }
+        button("Export project • plain text"){
+            exportText=CompanionTools.report(title,rows,notes)
+            runCatching{startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"Chanakya-project.txt"),113)}.onFailure{exportText=null;toast("File picker unavailable")}
+        }
+        button("Delete project"){
+            AlertDialog.Builder(this).setTitle("Delete $title?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->db.remove(index);projectIndex=-1;save()}.show()
         }
     }
 }

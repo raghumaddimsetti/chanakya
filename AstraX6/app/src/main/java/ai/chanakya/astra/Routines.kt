@@ -12,9 +12,14 @@ object Routines {
             "Vision",
             "Village",
             "Niti",
+            "Check calls","Check messages","Projects","Mood check-in",
         )
     val defaults =
         mapOf(
+            "check my calls" to 9,"check calls" to 9,"missed calls" to 9,"నా కాల్స్" to 9,"కాల్స్ చూపించు" to 9,
+            "check my messages" to 10,"check messages" to 10,"unread messages" to 10,"నా మెసేజ్లు" to 10,"మెసేజ్లు చూపించు" to 10,
+            "my projects" to 11,"new project" to 11,"నా ప్రాజెక్టులు" to 11,
+            "mood check" to 12,"how i feel" to 12,"నా మూడ్" to 12,
             "good morning" to 0,
             "study mode" to 1,
             "good night" to 2,
