@@ -65,6 +65,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        Brain.persona=Studio.modes[prefs.getString("persona","Best Friend")].orEmpty()
         Brain.preference =
             runCatching { Vault.get(this, "ai_preference").orEmpty() }.getOrDefault("")
         Brain.profile = runCatching { Vault.get(this, "profile").orEmpty() }.getOrDefault("")
@@ -223,17 +224,36 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT,
         )
         root.getChildAt(0).layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
-        val tabs =
-            listOf(
-                tr("Home", "హోమ్", "होम"),
-                tr("Today", "ఈరోజు", "आज"),
-                tr("Settings", "సెట్టింగ్స్", "सेटिंग्स"),
-            )
-        root.addView(
-            row(*tabs.mapIndexed { i, s -> tile(s, i == page) { render(i) } }.toTypedArray())
-        )
+        val tabs=listOf(tr("Home","హోమ్","होम"),tr("Mission","లక్ష్యం","लक्ष्य"),tr("Create","సృష్టి","बनाएँ"),tr("Memory","జ్ఞాపకాలు","यादें"),tr("Profile","ప్రొఫైల్","प्रोफ़ाइल"))
+        val pages=listOf(0,14,12,15,2)
+        val bar=LinearLayout(this).apply{
+            gravity=Gravity.CENTER
+            setPadding(0,dp(9),0,dp(2))
+        }
+        tabs.forEachIndexed{i,name->
+            val selected=page==pages[i]
+            val tint=if(selected)blue else muted
+            val tab=TextView(this).apply{
+                text=name
+                textSize=11f
+                gravity=Gravity.CENTER
+                isSelected=selected
+                minHeight=dp(60)
+                setTextColor(tint)
+                compoundDrawablePadding=dp(4)
+                setPadding(0,dp(7),0,dp(5))
+                setCompoundDrawablesWithIntrinsicBounds(null,NavIcon(i,tint,dp(22)),null,null)
+                if(selected)background=surface(panel)
+                setOnClickListener{
+                    if(i==2)projectIndex=-1
+                    render(pages[i])
+                }
+            }
+            bar.addView(tab,LinearLayout.LayoutParams(0,-2,1f))
+        }
+        root.addView(bar,-1,-2)
         setContentView(root)
-        label("C H A N A K Y A   /   ASTRA X   2.1", 13, blue, true)
+        label("C H A N A K Y A     /     A S T R A   X    3.0",12,blue,true)
         when (page) {
             0 -> home()
             1 -> today()
@@ -249,6 +269,8 @@ class MainActivity : Activity() {
             11 -> tools()
             12 -> projectList()
             13 -> moodPage()
+            14 -> missions()
+            15 -> memoryHub()
         }
     }
 
@@ -264,9 +286,10 @@ class MainActivity : Activity() {
             blue,
             true,
         )
-        label(tr("How can I help?", "ఎలా సహాయం చేయాలి?", "कैसे मदद करूँ?"), 28, Color.WHITE, true)
+        val nickname=prefs.getString("displayName","").orEmpty()
+        label(if(nickname.isBlank())tr("How can I help?", "ఎలా సహాయం చేయాలి?", "कैसे मदद करूँ?") else nickname,26,Color.WHITE,true)
         val orb = Orb(this)
-        body.addView(orb, -1, dp(238))
+        body.addView(orb, -1, dp(if(resources.configuration.screenHeightDp<700)164 else 204))
         val status = label("", 15, blue, true)
         val talk =
             tile("", true) {
@@ -314,20 +337,9 @@ class MainActivity : Activity() {
             }
         }
         GeminiLive.observer?.invoke(GeminiLive.status)
-        button(tr("Hands-free • Say Chanakya","చాణక్య అని పిలవండి","चाणक्य बोलें")){wakeSetup()}
-        body.addView(
-            row(
-                tile(if (Brain.key.isBlank()) "Connect Gemini" else "Gemini Chat", true) {
-                    render(8)
-                },
-                tile("Live voice") { render(10) },
-            )
-        )
-        body.addView(row(tile("Life Mode") { render(9) }, tile("Study") { render(4) }))
-        body.addView(row(tile("Vision") { render(3) }, tile("Guardian") { guardian() }))
-        body.addView(row(tile("Calls & SMS"){phoneMenu()},tile("Projects"){render(12)}))
-        button(tr("How are you feeling?","ఎలా అనిపిస్తోంది?","आप कैसा महसूस कर रहे हैं?")){render(13)}
-        button("All tools  •  Routines, expenses, village & more") { render(11) }
+        body.addView(row(tile("Hands-free"){wakeSetup()},tile(if(Brain.key.isBlank())"Connect Gemini" else "Chat"){render(8)},tile("Live"){render(10)}))
+        missionCard()
+        body.addView(row(tile("Vision"){render(3)},tile("Guardian"){guardian()},tile("All tools"){render(11)}))
         if (prefs.getBoolean("suggestions", false)) {
             val count =
                 runCatching {
@@ -593,7 +605,23 @@ class MainActivity : Activity() {
     }
 
     private fun settings() {
-        label("Settings", 27)
+        label("Profile",27)
+        label(prefs.getString("displayName","").orEmpty().ifBlank{"Your Chanakya"},20,blue)
+        button("Name on Home"){
+            val field=EditText(this).apply{setText(prefs.getString("displayName",""));hint="Leave blank to remove";isSingleLine=true}
+            AlertDialog.Builder(this).setTitle("Display name • local only").setView(field).setNegativeButton("Cancel",null)
+                .setPositiveButton("Save"){_,_->prefs.edit().putString("displayName",field.text.toString().trim().take(32)).apply();render(2)}.show()
+        }
+        button("Personality • "+prefs.getString("persona","Best Friend")){
+            val names=Studio.modes.keys.toTypedArray()
+            AlertDialog.Builder(this).setTitle("Chanakya’s reply style").setItems(names){_,i->
+                prefs.edit().putString("persona",names[i]).apply()
+                Brain.persona=Studio.modes.getValue(names[i])
+                render(2)
+            }.show()
+        }
+        body.addView(row(tile("Mood"){render(13)},tile("Calls & SMS"){phoneMenu()}))
+        label("Appearance & voice",20)
         val themes = arrayOf("AMOLED gold", "Midnight", "Mint", "Amethyst", "Sunset")
         button("Theme • " + themes[themeId]) {
             AlertDialog.Builder(this)
@@ -986,6 +1014,23 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if(requestCode==111 || requestCode==112){
+            if(resultCode==RESULT_OK)phoneDesk.show(requestCode==112)
+            return
+        }
+        if(requestCode==113 || requestCode==114){
+            val bytes=if(requestCode==113)exportText?.toByteArray() else exportZip
+            exportText=null
+            exportZip=null
+            if(resultCode==RESULT_OK && bytes==null)toast("Export interrupted. Please retry.")
+            if(resultCode==RESULT_OK && bytes!=null)data?.data?.let{uri->
+                Thread{
+                    val ok=runCatching{requireNotNull(contentResolver.openOutputStream(uri,"wt")).use{it.write(bytes)}}.isSuccess
+                    runOnUiThread{toast(if(ok)"Project exported" else "Could not save export")}
+                }.start()
+            }
+            return
+        }
         if (requestCode == 95) {
             if (resultCode == RESULT_OK && data != null)
                 Thread {
@@ -1837,6 +1882,7 @@ class MainActivity : Activity() {
             10 -> phoneAccess(true)
             11 -> render(12)
             12 -> render(13)
+            13 -> render(14)
         }
     }
 
@@ -2010,6 +2056,9 @@ class MainActivity : Activity() {
 
     private fun tools() {
         label("All tools", 25)
+        body.addView(row(tile("Calls & SMS"){phoneMenu()},tile("Live voice"){render(10)}))
+        body.addView(row(tile("Mood check"){render(13)},tile("Mission"){render(14)}))
+        body.addView(row(tile("Projects"){render(12)},tile("Emergency"){render(7)}))
         button("Decision coach • Vidura") {
             coach(
                 "Vidura",
@@ -2484,6 +2533,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Yes, use this style"){_,_->Brain.tone=CompanionTools.tones[i];render(13)}
             .setNegativeButton("Choose again",null).show()
     }
+    private var exportZip:ByteArray?=null
     private var exportText:String?=null
     private var projectIndex=-1
     private fun projectList(){
@@ -2575,7 +2625,7 @@ class MainActivity : Activity() {
                         val progress=AlertDialog.Builder(this).setTitle("Preparing draft…").setNegativeButton("Cancel",null).show()
                         privateDialog=progress
                         Thread{
-                            val draft=runCatching{Brain.ask("Project title: "+title+"\nRequested deliverable: "+request+"\nWrite the actual draft. Do not invent completed tests or results.",prefs.getString("language","en-IN")?:"en-IN","Mentor",isolated=true)}.getOrNull()
+                            val draft=runCatching{Brain.ask("Project title: "+title+"\nRequested deliverable: "+request+"\nWrite the actual draft. Use language-labelled fenced code blocks for source files. Do not invent completed tests or results.",prefs.getString("language","en-IN")?:"en-IN","Mentor",isolated=true)}.getOrNull()
                             runOnUiThread{
                                 if(!progress.isShowing||isDestroyed)return@runOnUiThread
                                 progress.dismiss()
@@ -2595,12 +2645,139 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this).setTitle("Project notes").setView(field).setNegativeButton("Cancel",null)
                 .setPositiveButton("Save"){_,_->obj.put("notes",field.text.toString());save()}.show()
         }
+        button("Export ZIP • notes, tasks & code"){
+            AlertDialog.Builder(this).setTitle("Save unencrypted project ZIP?")
+                .setMessage("Includes your notes and checklist. Language-labelled code blocks in notes are extracted as separate snippets. Review before sharing.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Choose location"){_,_->
+                    exportZip=Studio.archive(title,rows,notes)
+                    runCatching{startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"Chanakya-project.zip"),114)}.onFailure{exportZip=null;toast("File picker unavailable")}
+                }.show()
+        }
         button("Export project • plain text"){
             exportText=CompanionTools.report(title,rows,notes)
             runCatching{startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"Chanakya-project.txt"),113)}.onFailure{exportText=null;toast("File picker unavailable")}
         }
         button("Delete project"){
             AlertDialog.Builder(this).setTitle("Delete $title?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->db.remove(index);projectIndex=-1;save()}.show()
+        }
+    }
+    private fun memoryHub(){
+        label(tr("Memory","జ్ఞాపకాలు","यादें"),28)
+        label("ON THIS PHONE",13,blue)
+        label("Unlock to view private tasks, notes, expenses or your trusted contact.",15,muted)
+        button("Tasks & notes"){Advanced.unlock(this)}
+        body.addView(row(tile("Expenses"){Advanced.unlock(this,84)},tile("Trusted contact"){Advanced.unlock(this,91)}))
+        label("SHARED WITH GEMINI",13,blue)
+        label("These details accompany standard AI requests. You control what to remember.",15,muted)
+        button("Personal memories"){Advanced.unlock(this,89)}
+        button("Goals & learning style"){Advanced.unlock(this,92)}
+        button("AI preference"){Advanced.unlock(this,86)}
+        button("Clear conversation"){
+            chatId++
+            busyChat=false
+            chat.clear()
+            Thread{Brain.clear()}.start()
+            toast("Conversation cleared")
+        }
+    }
+    private fun missionData():org.json.JSONObject?{
+        return Vault.get(this,"mission_v3")?.let{org.json.JSONObject(it)}
+    }
+    private fun saveMission(value:org.json.JSONObject){
+        runCatching{Vault.put(this,"mission_v3",value.toString())}.onSuccess{render(14)}.onFailure{toast("Mission could not be saved")}
+    }
+    private fun completeSet(m:org.json.JSONObject):Set<Int> =
+        (0..6).filter{m.getJSONArray("done").getBoolean(it)}.toSet()
+    private fun missionCard(){
+        val mission=runCatching{missionData()}.getOrNull()
+        val done=mission?.let{completeSet(it)}?:emptySet()
+        val index=Studio.next(7,done)
+        val container=column().apply{
+            background=surface(panel)
+            setPadding(dp(16),dp(12),dp(16),dp(14))
+            setOnClickListener{render(14)}
+        }
+        fun line(value:String,size:Float,tint:Int){
+            container.addView(TextView(this).apply{
+                text=value;textSize=size;setTextColor(tint);maxLines=2
+                ellipsize=android.text.TextUtils.TruncateAt.END
+                setPadding(0,0,0,dp(5))
+            })
+        }
+        line(if(mission==null)"MISSION   /   7 DAYS      →" else "MISSION   /   "+done.size+" OF 7      →",12f,blue)
+        line(when{
+            mission==null->tr("Start a goal","లక్ష్యం ఎంచుకోండి","लक्ष्य चुनें")
+            index==null->"Week complete • review your progress"
+            !prefs.getBoolean("missionVisible",false)->"View your next step"
+            else->mission.getJSONArray("steps").getString(index)
+        },17f,Color.WHITE)
+        if(mission!=null)container.addView(ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{
+            max=7;progress=done.size;progressTintList=android.content.res.ColorStateList.valueOf(blue)
+        })
+        body.addView(container,LinearLayout.LayoutParams(-1,-2).apply{setMargins(dp(4),dp(8),dp(4),dp(8))})
+    }
+    private fun newMission(){
+        val names=Studio.paths.keys.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Pick your seven-day plan").setItems(names){_,i->
+            input("Your goal for this week"){title->
+                val steps=Studio.paths.getValue(names[i])
+                val mission=org.json.JSONObject().put("name",title.take(140)).put("path",names[i])
+                    .put("start",java.time.LocalDate.now().toEpochDay()).put("steps",JSONArray(steps))
+                    .put("done",JSONArray(List(7){false}))
+                AlertDialog.Builder(this).setTitle(title.take(80))
+                    .setMessage(steps.mapIndexed{j,t->"Day "+(j+1)+"  •  "+t}.joinToString("\n\n"))
+                    .setPositiveButton("Start"){_,_->saveMission(mission)}.setNegativeButton("Cancel",null).show()
+            }
+        }.show()
+    }
+    private fun missions(){
+        label(tr("Mission","నా లక్ష్యం","लक्ष्य"),28)
+        val m=try{missionData()}catch(e:Exception){label("Storage unavailable.");return}
+        if(m==null){
+            label("Choose a goal and work through seven editable steps. Your plan is stored locally with encryption.",16,muted)
+            body.addView(row(tile("Choose a goal",true){newMission()}))
+            label("Available plans",17,blue)
+            Studio.paths.forEach{(name,steps)->label(name,18);label(steps.first(),14,muted)}
+            return
+        }
+        val steps=m.getJSONArray("steps")
+        val done=completeSet(m)
+        val next=Studio.next(7,done)
+        val start=java.time.LocalDate.ofEpochDay(m.getLong("start"))
+        label(m.getString("name"),22)
+        label(m.getString("path")+"  •  "+done.size+" of 7 complete",15,blue)
+        if(next!=null)label("Next  ·  "+steps.getString(next),18)else label("Week complete!",21,blue)
+        body.addView(row(tile("Focus"){render(1)},tile("Study"){render(4)},tile("Projects"){render(12)}))
+        label("Tap to mark complete. Hold to edit a step.",14,muted)
+        for(i in 0..6){
+            body.addView(CheckBox(this).apply{
+                text=start.plusDays(i.toLong()).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM"))+"    "+steps.getString(i)
+                isChecked=i in done
+                textSize=16f
+                minHeight=dp(56)
+                setTextColor(if(i==next)blue else if(isChecked)muted else Color.WHITE)
+                setOnClickListener{m.getJSONArray("done").put(i,isChecked);saveMission(m)}
+                setOnLongClickListener{
+                    input("New step for day "+(i+1)){v->steps.put(i,v.take(240));m.getJSONArray("done").put(i,false);saveMission(m)}
+                    true
+                }
+            })
+        }
+        body.addView(Switch(this).apply{
+            text="Show step text on Home"
+            isChecked=prefs.getBoolean("missionVisible",false)
+            setOnCheckedChangeListener{_,state->prefs.edit().putBoolean("missionVisible",state).apply()}
+        })
+        button("Ask Gemini for next-step guidance"){
+            if(Brain.key.isBlank()){render(8);return@button}
+            val summary=m.getString("name")+"\n"+(if(next==null)"Finished • plan the next week" else steps.getString(next))
+            AlertDialog.Builder(this).setTitle("Send this to Gemini?").setMessage(summary+"\n\nStandard chat context and saved preferences are included.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Send"){_,_->askGuide("Mission coach","Give a practical 25-minute plan and a way to check progress for this goal and task: "+summary,null)}.show()
+        }
+        button("Routine reminders & weekly study report"){render(9)}
+        button("Delete this mission"){
+            AlertDialog.Builder(this).setTitle("Delete the plan and all seven checkmarks?")
+                .setPositiveButton("Delete"){_,_->Vault.remove(this,"mission_v3");render(14)}.setNegativeButton("Cancel",null).show()
         }
     }
 }

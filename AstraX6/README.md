@@ -1,3 +1,15 @@
+# Chanakya Astra X 3.0 • Android test release
+
+This update keeps the Hands-Free application ID and supports an in-place update from the supplied 2.2 test APK. Existing data stays in that application. Original Astra X 2.0 uses a different application ID.
+
+- Home has a voice orb, hands-free setup, Gemini connection, Live, a mission card and quick access to Vision, Guardian and All tools. Calls and SMS are in All tools and Profile.
+- Mission supports one encrypted seven-day plan at a time. Select a template and goal. Tap steps to update progress or hold to edit. Home hides the next step text by default. Enabling text displays it on Home. Saying “My mission” or “నా లక్ష్యం” opens Mission. Gemini coaching shares the displayed goal and step after confirmation, with the normal chat context.
+- Create opens Project Studio. Export ZIP writes an unencrypted README, tasks, notes and snippets from language-labelled fenced code blocks. Review before sharing. Snippets are not compiled, tested or assembled into a runnable repository by the app.
+- Memory separates local vault items from information shared with Gemini. Profile contains display name, eight response personalities, relationship, assistant language, theme and voice settings. Personality applies to future Gemini prompts and new Live sessions.
+- The project uses Gemini and optionally an imported offline model. Additional cloud providers, automated inbox monitoring and family location sharing are not implemented. No Gemini API key is bundled. Run Connect Gemini from Home for an account test.
+
+Verification covers Kotlin compilation, standalone tests, mocked relay calls, signed APK integrity and certificate comparison. Device layout, microphone behavior, live Gemini, call permissions and Android document export require phone verification.
+
 # Chanakya Hands-Free 2.2
 
 Home → Calls & SMS shows a local, device-credential-gated list of up to 30 recent calls or SMS senders. Tap Missed or Unread to filter those entries. To read actual messages, open the phone’s messaging app. The app queries only number or sender, time and type or read status. These lists are not stored or sent to AI. Do not share the screen with Gemini while checking sensitive information. Android restricts READ_SMS and READ_CALL_LOG. When access is unavailable, use the Phone and Messages shortcuts. This is a personal test build, not a Play Store release.
