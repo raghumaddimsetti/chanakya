@@ -140,6 +140,10 @@ class GuardActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeList
         }
         val words = when(result.level) { "RED" -> R.string.guard_red; "GREEN" -> R.string.guard_green; else -> R.string.guard_yellow }
         status.setBackgroundColor(color); status.text = title+"\n"+getString(words)+"\n"+result.detail
+        if (result.level == "RED") {
+            val smsStatus = `in`.chanakya.assistance.life.Circle.alert(this)
+            if (smsStatus.isNotEmpty()) status.append("\n"+smsStatus)
+        }
         dial.visibility = if (result.level == "RED") View.VISIBLE else View.GONE
         player?.release(); player = MediaPlayer.create(this,audio)?.apply {
             val volume = if (result.level == "RED") 1f else .8f

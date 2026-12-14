@@ -9,6 +9,20 @@ http.createServer(async (req, res) => {
     res.writeHead(status, {'Content-Type':'application/json', 'Cache-Control':'no-store'});
     res.end(JSON.stringify(value));
   }
+  if (req.method === 'POST' && req.url === '/bulletin') {
+    if (!remaining) return reply(429);
+    remaining--;
+    try {
+      let bytes=0; const chunks=[];
+      for await (const chunk of req) {
+        bytes+=chunk.length; if (bytes>2048) return reply(413); chunks.push(chunk);
+      }
+      let body; try { body=JSON.parse(Buffer.concat(chunks)); } catch { return reply(400); }
+      const { bulletin }=await import('./bulletin.mjs');
+      const result=await bulletin(body);
+      return result ? reply(200,result) : reply(400);
+    } catch { return reply(503); }
+  }
   const vision = req.url === '/vision';
   const guard = req.url === '/analyze';
   if (req.method !== 'POST' || (!vision && !guard && req.url !== '/reply')) return reply(404);

@@ -193,6 +193,7 @@ class MainActivity : Activity() {
                 cancelVoice()
                 if (index == 1) startActivity(Intent(this, `in`.chanakya.assistance.guard.GuardActivity::class.java))
                 else if (index == 2) startActivity(Intent(this, `in`.chanakya.assistance.vision.VisionActivity::class.java))
+                else if (index == 3) startActivity(Intent(this, `in`.chanakya.assistance.life.LifeActivity::class.java))
                 else { tab = index; render(); sensorState() }
             }.apply { textSize = 14f; isSelected = index == tab; setPadding(0,dp(4),0,dp(4))
                 if (isSelected) setTextColor(Color.YELLOW)
@@ -284,6 +285,10 @@ class MainActivity : Activity() {
             startActivity(Intent(this, `in`.chanakya.assistance.guard.GuardActivity::class.java).putExtra("draft", words)); return
         }
         val network = getSystemService(android.net.ConnectivityManager::class.java)
+        if (`in`.chanakya.assistance.life.LifeActivity.isRecordCommand(words)) {
+            startActivity(Intent(this, `in`.chanakya.assistance.life.RecorderActivity::class.java))
+            return
+        }
         val visionMode = `in`.chanakya.assistance.vision.VisionMode.command(words)
         if (visionMode != null) {
             startActivity(Intent(this, `in`.chanakya.assistance.vision.VisionActivity::class.java).putExtra("capture",visionMode.name))
@@ -318,7 +323,12 @@ class MainActivity : Activity() {
         val enabled = contact != null && permitted(Manifest.permission.SEND_SMS)
         val message = "నేను మీతో ఉన్నాను. మీకు నమ్మకమైన వ్యక్తితో ఇప్పుడు మాట్లాడండి."
         status.text = message
-        speak(message,"offline_support")
+        stopAudio()
+        val familyClip = java.io.File(filesDir,"family.m4a")
+        player = if (familyClip.isFile) runCatching {
+            MediaPlayer().apply { setDataSource(familyClip.path); prepare(); start() }
+        }.getOrNull() else null
+        if (player == null) speak(message,"offline_support")
         val dialog = AlertDialog.Builder(this).setTitle("Tele-MANAS")
             .setMessage(message).setPositiveButton("Call 14416") { _,_ -> dial(SafetyLine.TELE_MANAS) }
             .setNegativeButton(if (enabled) "Cancel SMS" else "Close",null).create()
