@@ -3,7 +3,7 @@ package ai.chanakya.astra
 import java.util.zip.ZipInputStream
 
 fun main(){
-    check(Studio.modes.size==8)
+    check(Studio.modes.size==12)
     check(Studio.paths.values.all{it.size==7 && it.toSet().size==7})
     check(Studio.next(7,setOf(1,4))==0)
     check(Studio.next(7,setOf(0,1,3))==2)

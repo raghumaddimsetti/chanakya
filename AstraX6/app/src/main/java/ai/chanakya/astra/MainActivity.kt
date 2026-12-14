@@ -33,16 +33,25 @@ class MainActivity : Activity() {
   private val roles =
       arrayOf("Friend", "Brother", "Sister", "Younger sibling", "Respectful elder", "Mentor")
   private val themeId
-    get() = prefs.getInt("palette", if (prefs.getBoolean("gold", true)) 0 else 1).coerceIn(0, 4)
+    get() = prefs.getInt("palette", if (prefs.getBoolean("gold", false)) 0 else 1).coerceIn(0, 5)
 
   private val gold
     get() = themeId == 0
 
   private val blue
-    get() = Color.parseColor(listOf("#FFD180", "#7CDFFF", "#A4FBD0", "#D2BAFF", "#FFAF9F")[themeId])
+    get() =
+        Color.parseColor(
+            listOf("#FFD180", "#7CDFFF", "#A4FBD0", "#D2BAFF", "#FFAF9F", "#2646A5")[themeId])
 
-  private val muted = Color.rgb(166, 184, 211)
-  private val panel = Color.rgb(21, 32, 54)
+  private val ink6
+    get() = if (themeId == 5) Color.rgb(20, 28, 54) else Color.WHITE
+
+  private val muted
+    get() = if (themeId == 5) Color.rgb(69, 81, 110) else Color.rgb(165, 177, 206)
+
+  private val panel
+    get() = if (themeId == 5) Color.WHITE else Color.rgb(20, 27, 49)
+
   private lateinit var body: LinearLayout
   private var wall: android.graphics.Bitmap? = null
   private var page = 0
@@ -154,7 +163,7 @@ class MainActivity : Activity() {
   private fun label(
       s: String,
       size: Int = 16,
-      color: Int = Color.WHITE,
+      color: Int = ink6,
       center: Boolean = false,
   ) =
       TextView(this).apply {
@@ -174,7 +183,8 @@ class MainActivity : Activity() {
         minHeight = dp(54)
         minWidth = 0
         setPadding(dp(6), dp(10), dp(6), dp(10))
-        setTextColor(if (active) Color.rgb(6, 25, 48) else Color.WHITE)
+        setTextColor(
+            if (active) (if (themeId == 5) Color.WHITE else Color.rgb(6, 25, 48)) else ink6)
         background =
             android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x445abaff),
@@ -198,6 +208,8 @@ class MainActivity : Activity() {
 
   private fun render(index: Int) {
     page = index
+    if (Build.VERSION.SDK_INT >= 30)
+        window.insetsController?.setSystemBarsAppearance(if (themeId == 5) 24 else 0, 24)
     GeminiLive.observer = null
     VoiceService.observer = null
     timer?.cancel()
@@ -206,10 +218,16 @@ class MainActivity : Activity() {
           fitsSystemWindows = true
           setBackgroundColor(
               Color.parseColor(
-                  listOf("#000000", "#070E1D", "#031B18", "#130D24", "#220E17")[themeId]))
+                  listOf("#000000", "#070E1D", "#031B18", "#130D24", "#220E17", "#F4F6FF")[
+                      themeId]))
           setPadding(dp(12), dp(14), dp(12), dp(10))
         }
-    if (index == 0)
+    if (themeId == 1)
+        root.background =
+            GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xff090f23.toInt(), 0xff101331.toInt(), 0xff060913.toInt()))
+    if (index == 0 && themeId != 5)
         wall?.let { image ->
           val bg = android.graphics.drawable.BitmapDrawable(resources, image)
           bg.setColorFilter(
@@ -228,18 +246,28 @@ class MainActivity : Activity() {
     val tabs =
         listOf(
             tr("Home", "హోమ్", "होम"),
-            tr("Mission", "లక్ష్యం", "लक्ष्य"),
+            tr("Chat", "చాట్", "चैट"),
             tr("Create", "సృష్టి", "बनाएँ"),
-            tr("Memory", "జ్ఞాపకాలు", "यादें"),
+            tr("My Life", "నా జీవితం", "जीवन"),
             tr("Profile", "ప్రొఫైల్", "प्रोफ़ाइल"))
-    val pages = listOf(0, 14, 12, 15, 2)
+    val pages = listOf(0, 8, 12, 19, 2)
     val bar =
         LinearLayout(this).apply {
           gravity = Gravity.CENTER
           setPadding(0, dp(9), 0, dp(2))
         }
     tabs.forEachIndexed { i, name ->
-      val selected = page == pages[i]
+      val selected =
+          (when (page) {
+            10 -> 8
+            1,
+            9,
+            14,
+            17 -> 19
+            15,
+            20 -> 2
+            else -> page
+          }) == pages[i]
       val tint = if (selected) blue else muted
       val tab =
           TextView(this).apply {
@@ -262,7 +290,18 @@ class MainActivity : Activity() {
     }
     root.addView(bar, -1, -2)
     setContentView(root)
-    label("C H A N A K Y A     /     A S T R A   X    5.0", 12, blue, true)
+    if (page == 0) {
+      label("CHANAKYA", 19, ink6, true).apply {
+        letterSpacing = .23f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+      }
+      label("ASTRA X   /   PERSONAL INTELLIGENCE", 10, blue, true).letterSpacing = .13f
+    } else {
+      val back = label("‹    CHANAKYA     /     ASTRA X    6", 12, blue)
+      back.minimumHeight = dp(44)
+      back.gravity = Gravity.CENTER_VERTICAL
+      back.setOnClickListener { render(0) }
+    }
     when (page) {
       0 -> home()
       1 -> today()
@@ -283,30 +322,42 @@ class MainActivity : Activity() {
       16 -> desk()
       17 -> hub5()
       18 -> civil()
+      19 -> myLife6()
+      20 -> privacy6()
     }
   }
 
   private fun home() {
     val hour = java.time.LocalTime.now().hour
-    label(
+    val name = prefs.getString("displayName", "").orEmpty()
+    val hello =
         when (hour) {
           in 5..11 -> tr("Good morning", "శుభోదయం", "सुप्रभात")
           in 12..16 -> tr("Good afternoon", "శుభ మధ్యాహ్నం", "नमस्कार")
           else -> tr("Good evening", "శుభ సాయంత్రం", "शुभ संध्या")
-        },
-        15,
-        blue,
-        true,
-    )
-    val nickname = prefs.getString("displayName", "").orEmpty()
+        }
+    label(hello + if (name.isBlank()) "" else ", " + name, 16, muted, true)
+    val kin =
+        when (prefs.getString("relationship", "Friend")) {
+          "Brother" -> "అన్నయ్య"
+          "Sister" -> "అక్క"
+          "Respectful elder" -> "అండి"
+          else -> ""
+        }
     label(
-        if (nickname.isBlank()) tr("How can I help?", "ఎలా సహాయం చేయాలి?", "कैसे मदद करूँ?")
-        else nickname,
-        26,
-        Color.WHITE,
+        tr(
+            "How can I help?",
+            if (kin.isBlank()) "ఏం చేద్దాం?" else "ఏం చేద్దాం $kin?",
+            "कैसे मदद करूँ?"),
+        25,
+        ink6,
         true)
-    val orb = Orb(this)
-    body.addView(orb, -1, dp(if (resources.configuration.screenHeightDp < 700) 164 else 204))
+    val orb =
+        Orb(this).apply {
+          offline = !ContextDesk.online(this@MainActivity)
+          golden = gold
+        }
+    body.addView(orb, -1, dp(if (resources.configuration.screenHeightDp < 700) 172 else 224))
     val status = label("", 15, blue, true)
     val talk =
         tile("", true) {
@@ -319,13 +370,25 @@ class MainActivity : Activity() {
           startService(Intent(this, VoiceService::class.java).setAction("INTERRUPT"))
       else talk.performClick()
     }
+    talk.background =
+        android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x44ffffff),
+            GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(0xff245ee3.toInt(), 0xff6942da.toInt()))
+                .apply { cornerRadius = dp(28).toFloat() },
+            null)
+    talk.setTextColor(Color.WHITE)
+    talk.setCompoundDrawablesWithIntrinsicBounds(NavIcon(11, Color.WHITE, dp(21)), null, null, null)
+    talk.setPadding(dp(22), 0, dp(42), 0)
     body.addView(row(talk))
     val update: (VoicePhase) -> Unit = { phase ->
       orb.phase = phase
       status.text =
           when (phase) {
             VoicePhase.OFF ->
-                if (Brain.key.isBlank()) "Local commands  ·  Mic off"
+                if (orb.offline) "Offline   ·   Mic off"
+                else if (Brain.key.isBlank()) "Local commands  ·  Mic off"
                 else if (Brain.session.endpoint.isBlank()) "Gemini connected  ·  Mic off"
                 else "Private server  ·  Mic off"
             VoicePhase.STARTING -> "Starting microphone…"
@@ -356,23 +419,20 @@ class MainActivity : Activity() {
     GeminiLive.observer?.invoke(GeminiLive.status)
     body.addView(
         row(
-            tile("Hands-free") { wakeSetup() },
-            tile(if (Brain.key.isBlank()) "Connect Gemini" else "Chat") { render(8) },
-            tile("Live") { render(10) }))
-    missionCard()
+            shortcut6("Vision", 5) { render(3) },
+            shortcut6("Guardian", 6) { guardian() },
+            shortcut6(tr("Tasks", "పనులు", "कार्य"), 7) { render(1) }))
     body.addView(
         row(
-            tile("Vision") { render(3) },
-            tile("Guardian") { guardian() },
-            tile("All tools") { render(11) }))
-    button(
-        tr(
-            "My day   •   Voice, revision & projects",
-            "నా రోజు   •   వాయిస్, రివిజన్, ప్రాజెక్టులు",
-            "मेरा दिन   •   आवाज़ और पढ़ाई")) {
-          render(17)
-        }
-    button("Smart Desk   •   Calls, messages & modes") { render(16) }
+            shortcut6("Guru", 8) { render(4) },
+            shortcut6(tr("Farmer", "రైతు", "किसान"), 9) { render(6) },
+            shortcut6(tr("More", "మరిన్ని", "और"), 10) { render(11) }))
+    body.addView(
+        row(
+            tile("Hands-free") { wakeSetup() },
+            tile(if (Brain.key.isBlank()) "Connect AI" else "Live voice") {
+              render(if (Brain.key.isBlank()) 8 else 10)
+            }))
     if (prefs.getBoolean("suggestions", false)) {
       val count =
           runCatching { Vault.get(this, "revision")?.split(",")?.count { it.isNotBlank() } ?: 0 }
@@ -484,7 +544,7 @@ class MainActivity : Activity() {
         muted,
     )
     label("FOCUS SESSION", 13, blue, true)
-    val clock = label("25:00", 54, Color.WHITE, true)
+    val clock = label("25:00", 54, ink6, true)
     val remaining = prefs.getLong("focusEnd", 0) - System.currentTimeMillis()
     if (remaining > 0) {
       timer =
@@ -631,6 +691,7 @@ class MainActivity : Activity() {
 
   private fun settings() {
     label("Profile", 27)
+    body.addView(row(tile("Privacy Centre") { render(20) }, tile("Voice & modes") { render(17) }))
     label(prefs.getString("displayName", "").orEmpty().ifBlank { "Your Chanakya" }, 20, blue)
     button("Name on Home") {
       val field =
@@ -662,7 +723,7 @@ class MainActivity : Activity() {
     }
     body.addView(row(tile("Mood") { render(13) }, tile("Calls & SMS") { phoneMenu() }))
     label("Appearance & voice", 20)
-    val themes = arrayOf("AMOLED gold", "Midnight", "Mint", "Amethyst", "Sunset")
+    val themes = arrayOf("AMOLED gold", "Midnight", "Mint", "Amethyst", "Sunset", "Daylight")
     button("Theme • " + themes[themeId]) {
       AlertDialog.Builder(this)
           .setTitle("Choose a theme")
@@ -695,6 +756,7 @@ class MainActivity : Activity() {
                   android.R.layout.simple_spinner_dropdown_item,
                   options,
               )
+          if (themeId == 5) setBackgroundColor(0xff243860.toInt())
           setSelection(choice.coerceAtLeast(0))
           minimumHeight = dp(50)
           body.addView(this)
@@ -832,6 +894,10 @@ class MainActivity : Activity() {
               .show()
         }
     label("Memory & data", 20)
+    label(
+        "Private areas require your Android device credential. Use the system settings to change your lock.",
+        14,
+        muted)
     body.addView(
         Switch(this).apply {
           text = "Home suggestions using time, focus and revision count"
@@ -1039,6 +1105,20 @@ class MainActivity : Activity() {
 
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode in 160..164) {
+      if (resultCode == RESULT_OK)
+          runCatching {
+                when (requestCode) {
+                  160 -> journal6()
+                  161 -> budget6()
+                  162 -> recall6()
+                  163 -> export6()
+                  164 -> delete6()
+                }
+              }
+              .onFailure { toast("Private storage unavailable") }
+      return
+    }
     if (requestCode in 132..137) {
       if (resultCode == RESULT_OK)
           when (requestCode) {
@@ -1070,7 +1150,7 @@ class MainActivity : Activity() {
                             }
                           }
                           .isSuccess
-                  runOnUiThread { toast(if (ok) "Project exported" else "Could not save export") }
+                  runOnUiThread { toast(if (ok) "Export saved" else "Could not save export") }
                 }
                 .start()
           }
@@ -1914,7 +1994,8 @@ class MainActivity : Activity() {
   private var chatId = 0
 
   private fun geminiPage() {
-    label("Gemini", 28)
+    label("Chat", 28)
+    body.addView(row(tile("Offline chat") { offlineChat() }, tile("Incognito") { incognito6() }))
     if (Brain.key.isNotBlank()) button("Live conversation") { render(10) }
     if (Brain.key.isBlank()) {
       label(
@@ -1934,6 +2015,8 @@ class MainActivity : Activity() {
       button("Open Google AI Studio") { web("https://aistudio.google.com/apikey") }
       val key =
           EditText(this).apply {
+            setTextColor(ink6)
+            setHintTextColor(muted)
             hint = "Gemini API key"
             inputType = 129
             isSaveEnabled = false
@@ -1942,6 +2025,8 @@ class MainActivity : Activity() {
           }
       val model =
           EditText(this).apply {
+            setTextColor(ink6)
+            setHintTextColor(muted)
             hint = "Optional model ID • auto-select Flash"
             isSingleLine = true
             body.addView(this)
@@ -2010,6 +2095,8 @@ class MainActivity : Activity() {
     )
     val field =
         EditText(this).apply {
+          setTextColor(ink6)
+          setHintTextColor(muted)
           hint = tr("Ask Chanakya…", "చాణక్యని అడగండి…", "चाणक्य से पूछें…")
           isSaveEnabled = false
           maxLines = 5
@@ -2073,6 +2160,11 @@ class MainActivity : Activity() {
 
   private fun tools() {
     label("All tools", 25)
+    body.addView(
+        row(
+            tile("Phone & SMS") { render(16) },
+            tile("My day") { render(17) },
+            tile("Memory") { render(15) }))
     body.addView(row(tile("Calls & SMS") { phoneMenu() }, tile("Live voice") { render(10) }))
     body.addView(row(tile("Mood check") { render(13) }, tile("Mission") { render(14) }))
     body.addView(row(tile("Projects") { render(12) }, tile("Emergency") { render(7) }))
@@ -2648,7 +2740,7 @@ class MainActivity : Activity() {
   private var projectIndex = -1
 
   private fun projectList() {
-    button("Developer tools • GitHub & debugging") { developerMenu() }
+
     val db =
         try {
           JSONArray(Vault.get(this, "project_book") ?: "[]")
@@ -2661,9 +2753,15 @@ class MainActivity : Activity() {
           .onFailure { toast("Could not save changes") }
       render(12)
     }
-    label("Project studio", 26)
+
     if (projectIndex !in 0 until db.length()) {
-      label("Local projects • " + db.length(), 16, blue)
+      label("Create Studio", 27)
+      label("Start with an idea", 16, muted)
+      body.addView(row(tile("Website") { create6(0) }, tile("Android") { create6(1) }))
+      body.addView(row(tile("Résumé") { create6(2) }, tile("Business plan") { create6(3) }))
+      body.addView(row(tile("Slides") { create6(4) }, tile("Document") { create6(5) }))
+      button("Developer tools   •   GitHub & debugging") { developerMenu() }
+      label("Your projects   /   " + db.length(), 18, blue)
       button("+ New project") {
         input("Project title or goal") { title ->
           val name = title.take(120)
@@ -2692,6 +2790,7 @@ class MainActivity : Activity() {
     val title = obj.getString("name")
     val items = obj.getJSONArray("steps")
     val notes = obj.optString("notes")
+    if (notes.isNotBlank()) button("Export notes as PDF") { pdf6(notes) }
     val rows =
         (0 until items.length()).map {
           items.getJSONObject(it).let { step -> step.getString("task") to step.getBoolean("done") }
@@ -2932,7 +3031,7 @@ class MainActivity : Activity() {
   }
 
   private fun memoryHub() {
-    label(tr("Memory", "జ్ఞాపకాలు", "यादें"), 28)
+    label(tr("My Life", "నా జీవితం", "जीवन"), 28)
     label("ON THIS PHONE", 13, blue)
     label("Unlock to view private tasks, notes, expenses or your trusted contact.", 15, muted)
     button("Tasks & notes") { Advanced.unlock(this) }
@@ -3001,7 +3100,7 @@ class MainActivity : Activity() {
           else -> mission.getJSONArray("steps").getString(index)
         },
         17f,
-        Color.WHITE)
+        ink6)
     if (mission != null)
         container.addView(
             ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -3091,7 +3190,7 @@ class MainActivity : Activity() {
             isChecked = i in done
             textSize = 16f
             minHeight = dp(56)
-            setTextColor(if (i == next) blue else if (isChecked) muted else Color.WHITE)
+            setTextColor(if (i == next) blue else if (isChecked) muted else ink6)
             setOnClickListener {
               m.getJSONArray("done").put(i, isChecked)
               saveMission(m)
@@ -3274,6 +3373,15 @@ class MainActivity : Activity() {
 
   private fun smart(a: Action.Smart) {
     when (a.kind) {
+      "Life6" -> render(19)
+      "Create6" -> {
+        projectIndex = -1
+        render(12)
+      }
+      "Privacy6" -> render(20)
+      "Habits6" -> Advanced.unlock(this, 160)
+      "Budget6" -> Advanced.unlock(this, 161)
+      "Recall6" -> Advanced.unlock(this, 162)
       "Hub" -> render(17)
       "Brief" -> Advanced.unlock(this, 136)
       "Civil" -> render(18)
@@ -4103,6 +4211,434 @@ class MainActivity : Activity() {
                 }
             4 -> web("https://github.com/raghumaddimsetti/chanakya/tree/hands-free-2-1/AstraX6")
           }
+        }
+  }
+
+  private fun shortcut6(name: String, id: Int, action: () -> Unit) =
+      tile(name, false, action).apply {
+        val tint =
+            if (themeId == 5) blue
+            else
+                listOf(0xff83d9ff, 0xff7ceacb, 0xffbba6ff, 0xffffcc89, 0xff86dfaa, 0xffaabfff)[
+                        id - 5]
+                    .toInt()
+        setCompoundDrawablesWithIntrinsicBounds(null, NavIcon(id, tint, dp(23)), null, null)
+        compoundDrawablePadding = dp(6)
+        minHeight = dp(76)
+        textSize = 14f
+      }
+
+  private fun myLife6() {
+    label(tr("My Life", "నా జీవితం", "मेरा जीवन"), 28)
+    label(
+        java.time.LocalDate.now()
+            .format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM")) +
+            "   ·   " +
+            ContextDesk.mode(this),
+        15,
+        blue)
+    button("Unlock today’s briefing") { Advanced.unlock(this, 136) }
+    missionCard()
+    body.addView(
+        row(
+            tile("Schedule") { render(9) },
+            tile("Tasks") { render(1) },
+            tile("Calls") { phoneAccess(false) }))
+    label("Progress", 20)
+    button("Habits & life timeline") { Advanced.unlock(this, 160) }
+    body.addView(
+        row(
+            tile("Budget") { Advanced.unlock(this, 161) },
+            tile("Expenses") { Advanced.unlock(this, 84) }))
+    body.addView(row(tile("Weekly report") { reportDay() }, tile("Study") { render(18) }))
+    button("Weekly study coach   •   AI review") {
+      val day = java.time.LocalDate.now()
+      val rows =
+          (0L..6L)
+              .map { day.minusDays(it) }
+              .joinToString("\n") { d ->
+                "$d • " +
+                    prefs.getInt("correct$d", 0) +
+                    " correct / " +
+                    prefs.getInt("attempt$d", 0) +
+                    " attempted"
+              }
+      choose("Send only these practice totals to your AI?\n" + rows, listOf("Get suggestions")) {
+        isolated6(
+            "Review my weekly study totals. Suggest two small improvements, without assuming missing data.\n" +
+                rows) {
+              info("Weekly study coach", it)
+            }
+      }
+    }
+    label("Personal assistant", 20)
+    button("My day   •   suggestions & auto mode") { render(17) }
+    button("Smart Desk   •   calls & messages") { render(16) }
+    button("Dream to plan   •   7 days") {
+      if (runCatching { missionData() }.getOrNull() != null) render(14) else newMission()
+    }
+    button("Family reminder   •   share invitation") {
+      input("Reminder to share • the recipient decides whether to add it") { text ->
+        choose(text, listOf("Share invitation", "Save in my calendar")) {
+          if (it == 0)
+              launchDesk(
+                  Intent.createChooser(
+                      Intent(Intent.ACTION_SEND)
+                          .setType("text/plain")
+                          .putExtra(
+                              Intent.EXTRA_TEXT, "Would you like to add this reminder?\n" + text),
+                      "Choose a recipient"))
+          else plan(text)
+        }
+      }
+    }
+    button("Check in   •   how are you feeling?") { render(13) }
+  }
+
+  private fun privacy6() {
+    label("Privacy Centre", 27)
+    label("Microphone", 18, blue)
+    label("Assistant   ·   " + VoiceService.phase.name + "\nLive   ·   " + GeminiLive.status)
+    button("Stop voice, live & screen sharing") {
+      listOf(VoiceService::class.java, GeminiLive::class.java, ScreenGuide::class.java).forEach {
+        stopService(Intent(this, it))
+      }
+      body.postDelayed({ if (page == 20) render(20) }, 500)
+    }
+    button("Android permissions") {
+      launchDesk(
+          Intent(
+              android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+              android.net.Uri.fromParts("package", packageName, null)))
+    }
+    button("Notification access") {
+      launchDesk(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+    label("Memory & data", 20)
+    label(
+        "Private areas require your Android device credential. Use the system settings to change your lock.",
+        14,
+        muted)
+    label(
+        "Tasks, notes and private records use encrypted local storage. Normal AI requests can include your saved AI preferences. Your provider may retain requests.",
+        15,
+        muted)
+    button("Edit AI memory and preferences") { render(15) }
+    button("Smart recall   •   search on phone") { Advanced.unlock(this, 162) }
+    button("Incognito   •   one AI question") { incognito6() }
+    button("Export selected data") { Advanced.unlock(this, 163) }
+    button("Delete selected records") { Advanced.unlock(this, 164) }
+    button("Android app storage   •   clear all data") {
+      launchDesk(
+          Intent(
+              android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+              android.net.Uri.fromParts("package", packageName, null)))
+    }
+  }
+
+  private val records6 =
+      linkedMapOf(
+          "Tasks" to "tasks",
+          "Notes" to "notes",
+          "Expenses" to "expenses",
+          "Projects" to "project_book",
+          "Mission" to "mission_v3",
+          "Habits & timeline" to "journal6",
+          "Budget" to "budget6",
+          "Shared memories" to "facts",
+          "Saved contacts" to "nicknames")
+
+  private fun export6() {
+    choose("Choose a record • exported files are unencrypted", records6.keys.toList()) { i ->
+      val value = runCatching { Vault.get(this, records6.values.elementAt(i)) }.getOrNull()
+      if (value == null) toast("No records")
+      else
+          file6(
+              "Chanakya-" + records6.values.elementAt(i) + ".txt",
+              "text/plain",
+              value.toByteArray())
+    }
+  }
+
+  private fun delete6() {
+    choose("Select records to erase", records6.keys.toList()) { i ->
+      val key = records6.values.elementAt(i)
+      choose(
+          "Permanently delete " + records6.keys.elementAt(i) + " from this device?",
+          listOf("Delete now")) {
+            Vault.remove(this, key)
+            if (key == "facts") {
+              Brain.facts = ""
+              chatId++
+              chat.clear()
+              busyChat = false
+              Thread { Brain.clear() }.start()
+            }
+            if (key == "project_book") projectIndex = -1
+            toast("Deleted")
+          }
+    }
+  }
+
+  private fun recall6() {
+    val items = mutableListOf<String>()
+    for (key in listOf("tasks", "notes", "project_book")) {
+      val a = JSONArray(Vault.get(this, key) ?: "[]")
+      repeat(a.length()) { i ->
+        items.add(
+            if (key == "project_book") a.getJSONObject(i).optString("name") else a.optString(i))
+      }
+    }
+    items.addAll(Brain.facts.lines())
+    input("Search tasks, notes, project names & memories") { q ->
+      info("Smart recall", Astra6.recall(items, q).joinToString("\n\n").ifBlank { "No matches" })
+    }
+  }
+
+  private fun budget6() {
+    val a = JSONArray(Vault.get(this, "expenses") ?: "[]")
+    val current = java.time.YearMonth.now()
+    val rows =
+        (0 until a.length()).map { i ->
+          val r = a.getJSONArray(i)
+          Spend(java.time.LocalDate.parse(r.getString(0)), r.getString(1), r.getLong(2))
+        }
+    val totals = Ledger.totals(rows, current)
+    val sum = totals.values.sum()
+    val cap = Vault.get(this, "budget6")?.toLongOrNull()
+    val report =
+        current.toString() +
+            "   •   " +
+            Ledger.money(sum) +
+            " spent\n" +
+            totals.entries.joinToString("\n") { it.key + "   " + Ledger.money(it.value) } +
+            "\n" +
+            (if (cap == null) "No monthly limit"
+            else if (cap >= sum) "Remaining   " + Ledger.money(cap - sum)
+            else "Over budget   " + Ledger.money(sum - cap))
+    choose(report, listOf("Set monthly limit", "View transactions")) {
+      if (it == 1) expenses.open()
+      else
+          input("Monthly limit in rupees") { raw ->
+            val v = Ledger.parse(raw)
+            if (v == null || v == 0L) toast("Enter a positive amount")
+            else
+                runCatching {
+                      Vault.put(this, "budget6", v.toString())
+                      budget6()
+                    }
+                    .onFailure { toast("Could not save budget") }
+          }
+    }
+  }
+
+  private fun journal6() {
+    val items = JSONArray(Vault.get(this, "journal6") ?: "[]")
+    val today = java.time.LocalDate.now().toEpochDay()
+    fun save() {
+      runCatching {
+            Vault.put(this, "journal6", items.toString())
+            journal6()
+          }
+          .onFailure { toast("Save failed") }
+    }
+    fun dates(o: org.json.JSONObject): Set<Long> {
+      val a = o.getJSONArray("days")
+      return (0 until a.length()).map { a.getLong(it) }.toSet()
+    }
+    val names =
+        (items.length() - 1 downTo 0).map { i ->
+          val o = items.getJSONObject(i)
+          if (o.has("days")) {
+            val d = dates(o)
+            (if (today in d) "✓  " else "○  ") +
+                o.getString("title") +
+                " · " +
+                Astra6.streak(d, today) +
+                " days"
+          } else
+              java.time.LocalDate.ofEpochDay(o.getLong("date")).toString() +
+                  "   " +
+                  o.getString("title")
+        }
+    choose("Habits & timeline", listOf("+ New habit", "+ Log milestone") + names) { index ->
+      if (index < 2)
+          input(if (index == 0) "Daily habit" else "What did you achieve?") { name ->
+            val o = org.json.JSONObject().put("title", name.take(120)).put("date", today)
+            if (index == 0) o.put("days", JSONArray())
+            items.put(o)
+            save()
+          }
+      else {
+        val i = items.length() + 1 - index
+        val o = items.getJSONObject(i)
+        val options =
+            if (o.has("days"))
+                listOf(if (today in dates(o)) "Undo today" else "Mark done today", "Remove")
+            else listOf("Remove")
+        choose(o.getString("title"), options) { action ->
+          if (options[action] == "Remove")
+              choose("Remove this entry?", listOf("Remove")) {
+                items.remove(i)
+                save()
+              }
+          else {
+            val d = dates(o).toMutableSet()
+            if (!d.add(today)) d.remove(today)
+            o.put("days", JSONArray(d.toList()))
+            save()
+          }
+        }
+      }
+    }
+  }
+
+  private fun isolated6(prompt: String, done: (String) -> Unit) {
+    if (Brain.key.isBlank()) {
+      toast("Connect Gemini in Chat first")
+      return
+    }
+    val session = Brain.session
+    val dialog =
+        AlertDialog.Builder(this)
+            .setMessage("Creating a response…")
+            .setNegativeButton("Close", null)
+            .show()
+    privateDialog = dialog
+    Thread {
+          val answer =
+              runCatching {
+                    Brain.ask(
+                        prompt,
+                        prefs.getString("language", "en-IN") ?: "en-IN",
+                        "Friend",
+                        isolated = true)
+                  }
+                  .getOrNull()
+          runOnUiThread {
+            if (dialog.isShowing) {
+              dialog.dismiss()
+              if (answer.isNullOrBlank() || session !== Brain.session)
+                  toast("AI unavailable. Retry from Chat.")
+              else done(answer)
+            }
+          }
+        }
+        .start()
+  }
+
+  private fun incognito6() {
+    input("One question • omit secrets") { q ->
+      choose(
+          "Send this question without profile or chat history? Your provider may retain it.\n\n" +
+              q,
+          listOf("Send once")) {
+            isolated6(q) { info("Incognito reply", it) }
+          }
+    }
+  }
+
+  private fun file6(name: String, mime: String, bytes: ByteArray) {
+    exportZip = bytes
+    launchDesk(
+        Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(mime)
+            .putExtra(Intent.EXTRA_TITLE, name),
+        114)
+  }
+
+  private fun pdf6(content: String) {
+    runCatching {
+          val pdf = android.graphics.pdf.PdfDocument()
+          try {
+            val paint =
+                android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                  textSize = 13f
+                  color = Color.rgb(18, 29, 58)
+                }
+            val layout =
+                android.text.StaticLayout.Builder.obtain(content, 0, content.length, paint, 507)
+                    .setLineSpacing(3f, 1f)
+                    .build()
+            var start = 0
+            var pageNum = 1
+            while (start < layout.lineCount) {
+              val page =
+                  pdf.startPage(
+                      android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, pageNum++)
+                          .create())
+              val top = layout.getLineTop(start)
+              var end = start + 1
+              while (end < layout.lineCount && layout.getLineBottom(end) - top <= 754) end++
+              page.canvas.translate(44f, 44f)
+              page.canvas.clipRect(0, 0, 507, layout.getLineTop(end) - top)
+              page.canvas.translate(0f, -top.toFloat())
+              layout.draw(page.canvas)
+              pdf.finishPage(page)
+              start = end
+            }
+            val output = java.io.ByteArrayOutputStream()
+            pdf.writeTo(output)
+            file6("Chanakya.pdf", "application/pdf", output.toByteArray())
+          } finally {
+            pdf.close()
+          }
+        }
+        .onFailure { toast("Unable to create PDF") }
+  }
+
+  private fun create6(i: Int) {
+    val kind = Astra6.formats[i]
+    input(
+        if (i == 4) "Slides • separate pages with --- on its own line"
+        else "$kind • describe your idea or paste your own text") { brief ->
+          fun preview(text: String) {
+            val options = mutableListOf("Save to Projects", "Export PDF", "Export text")
+            if (i == 4) options.add("Export slides • HTML")
+            if (i == 0 || i == 1) options.add("Export code ZIP")
+            choose(text, options) { j ->
+              when (j) {
+                0 ->
+                    runCatching {
+                          val db = JSONArray(Vault.get(this, "project_book") ?: "[]")
+                          projectIndex = db.length()
+                          db.put(
+                              org.json
+                                  .JSONObject()
+                                  .put("name", kind + " • " + brief.take(45))
+                                  .put("notes", text)
+                                  .put("steps", JSONArray()))
+                          Vault.put(this, "project_book", db.toString())
+                          render(12)
+                        }
+                        .onFailure { toast("Could not save") }
+                1 -> pdf6(text)
+                2 -> file6("Astra.txt", "text/plain", text.toByteArray())
+                else ->
+                    if (i == 4) file6("Slides.html", "text/html", Astra6.slides(text).toByteArray())
+                    else {
+                      val source =
+                          if (!text.contains("```"))
+                              "```" + (if (i == 0) "html" else "kotlin") + "\n" + text + "\n```"
+                          else text
+                      file6(
+                          "Source.zip",
+                          "application/zip",
+                          Studio.archive(kind, emptyList(), source))
+                    }
+              }
+            }
+          }
+          choose(
+              "Review before sending to your configured AI. Omit private details.\n\n" + brief,
+              listOf("Generate with AI", "Use my text offline")) {
+                if (it == 1) preview(brief)
+                else
+                    isolated6(Astra6.instructions[i] + "\nUser brief:\n" + brief) { draft ->
+                      preview(draft)
+                    }
+              }
         }
   }
 }

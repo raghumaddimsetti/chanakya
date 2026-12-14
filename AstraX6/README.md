@@ -1,3 +1,23 @@
+# Chanakya Astra X 6.0 • Android test release
+
+Install over the supplied Smart Desk 4.0 or 5.0 test APK. Keep the previous installation and its data. The package is ai.chanakya.astra.smartdesk. Test credentials and signing keys are excluded from this source tree.
+
+## Five tabs
+
+- Home has an animated voice orb, six shortcuts and direct access to hands-free setup and AI. The rim shows listening in green, thinking in violet, speaking in cyan, offline idle in orange, error in red and ready in blue or optional gold. Text labels describe voice state. Gold is an appearance choice. Change themes in Profile, including Daylight. Voice personalities guide responses without changing the underlying speaker model.
+- Chat connects to your configured AI, Live or an imported local model. Incognito sends one typed question without standard chat history or personal memories. It cannot control provider retention. The microphone and Live session are separate from this one-question mode.
+- Create Studio accepts your own content or requests a draft from the configured AI after review. Save drafts as projects. Export text, PDF, browser slides or ZIP snippets depending on format. Separate offline slides with a line containing three hyphens. Website and Android drafts require review and testing. ZIP export does not build or sign generated apps.
+- My Life combines tasks, routines, mission steps, phone shortcuts, study, expenses and a recurring monthly spending limit. Add habits or milestones after unlocking. Tap a habit to mark today or undo it. Weekly AI review sends only the displayed study totals and instruction. Family reminders share an invitation through a user-selected app. There is no shared family database.
+- Profile → Privacy Centre shows assistant session state and links to Android permissions. Use device credentials for personal records. Smart recall searches tasks, notes, project names and curated AI memories on this phone. Exported records are plaintext. Select individual categories to erase or use Android storage settings for a full reset. Deleting a local record does not erase previously exported copies or provider data.
+
+## Phone checks
+
+Try “my life”, “నా బడ్జెట్”, “my habits”, “smart recall”, “privacy centre” and “create studio”. Inspect compact screens, large text, TalkBack, all six palettes, offline launch, PDF rendering, voice permissions, lock transitions and background service behavior on real devices. Voice needs compatible on-device recognition. Connect your own Gemini account or configured relay for online features.
+
+The app retains the existing Kotlin Android Views implementation. It does not ship a hosted account system, paid subscriptions, production analytics, a multi-user dashboard, cloud backup or a Play Store release. The included optional relay is for single-user testing. No live model or device performance guarantees are implied.
+
+## Previous test release notes
+
 # Chanakya Astra X 5.0 • personal Android test release
 
 Install over the supplied 4.0 Smart Desk APK. Both builds share a package name and signing certificate. Do not uninstall 4.0 first. Older releases use separate app storage. The test signing key and personal service credentials are excluded from source.

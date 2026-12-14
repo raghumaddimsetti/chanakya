@@ -3,6 +3,14 @@ package ai.chanakya.astra
 object CompanionV5 {
   val routes =
       mapOf(
+          "my life" to "Life6",
+          "నా జీవితం" to "Life6",
+          "create studio" to "Create6",
+          "privacy centre" to "Privacy6",
+          "my habits" to "Habits6",
+          "my budget" to "Budget6",
+          "నా బడ్జెట్" to "Budget6",
+          "smart recall" to "Recall6",
           "daily briefing" to "Brief",
           "my day" to "Brief",
           "ఈ రోజు నా పనులు" to "Brief",
