@@ -23,3 +23,13 @@ Default bind address is 127.0.0.1:8080. Put the relay behind HTTPS for Android a
 ## Device acceptance checks
 
 Test a fresh install, welcome speech, all five role choices, persistence after relaunch, all tabs, denied and granted microphone permission, TalkBack navigation, network loss and missing credentials. Compare normal walking with deliberate shakes on each target phone. Test switching tabs or locking the screen during listening and requests. To exercise emergency alert cancellation, enroll a consenting test contact and cancel the timer. Leaving the activity cancels pending alerts. SMS submission requires device permission and carrier service. Delivery is unconfirmed. Crisis and scam matching runs on-device before the relay and is limited to its listed phrases.
+
+## Stage 3 · Pre-Scam Guard
+
+Open Scam Guard from the home tabs. Paste text, choose an image using Android's document picker, use the Google Play services QR scanner, or dictate a call description in Telugu. Review the input and tap Analyze. QR payloads are treated as text. Only the selected evidence goes to the configured relay. Device speech recognition and QR scanning depend on compatible installed services.
+
+Deploy the updated Node relay with both /reply and /analyze at sibling paths. Keep CHANAKYA_API_URL pointing at /reply. Missing credentials, an unreadable image, network failure and unexpected model responses yield a local caution unless a strong local text pattern triggers red. Green is a qualified assessment. Red exposes the 1930 dialer. Telugu alert clips are packaged during the APK build and honor the phone's media volume.
+
+The opt-in shield uses the system overlay grant and a user-visible foreground service. Disable it inside Scam Guard or from its ongoing notification. Night Guard uses device local time, a visible reminder in Scam Guard and an inexact nightly notification. Android may delay the notification or suppress it if notifications are disabled. The feature never intercepts calls or payments. Test overlay grant/revocation, notification denial, the 23:00 and 04:00 boundaries and audio volume on a handset.
+
+Run relay validation tests with node --test backend/scam.test.mjs.

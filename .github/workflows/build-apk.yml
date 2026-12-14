@@ -18,6 +18,7 @@ jobs:
           gradle-version: '8.9'
       - run: sudo apt-get update -qq && sudo apt-get install -y espeak-ng
       - run: python3 tools/generate-offline-audio.py
+      - run: node --test backend/scam.test.mjs
       - run: gradle --no-daemon :app:assembleDebug
         env:
           CHANAKYA_API_URL: ${{ vars.CHANAKYA_API_URL }}

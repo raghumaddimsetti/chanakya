@@ -190,7 +190,9 @@ class MainActivity : Activity() {
         val nav = LinearLayout(this)
         tabs.forEachIndexed { index, name ->
             nav.addView(button(name) {
-                cancelVoice(); tab = index; render(); sensorState()
+                cancelVoice()
+                if (index == 1) startActivity(Intent(this, `in`.chanakya.assistance.guard.GuardActivity::class.java))
+                else { tab = index; render(); sensorState() }
             }.apply { textSize = 14f; isSelected = index == tab; setPadding(0,dp(4),0,dp(4))
                 if (isSelected) setTextColor(Color.YELLOW)
             },LinearLayout.LayoutParams(0,-2,1f))
@@ -278,7 +280,7 @@ class MainActivity : Activity() {
             crisis(); return
         }
         if (listOf("scam","fraud","స్కామ్","మోసం","ఓటీపీ","otp").any(lower::contains)) {
-            tab = 1; render(); sensorState(); speak(status.text.toString()); return
+            startActivity(Intent(this, `in`.chanakya.assistance.guard.GuardActivity::class.java).putExtra("draft", words)); return
         }
         val network = getSystemService(android.net.ConnectivityManager::class.java)
         if (BuildConfig.API_URL.isBlank() || network?.activeNetwork == null) { fallback(); return }

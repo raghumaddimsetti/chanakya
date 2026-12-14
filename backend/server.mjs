@@ -9,7 +9,8 @@ http.createServer(async (req, res) => {
     res.writeHead(status, {'Content-Type':'application/json', 'Cache-Control':'no-store'});
     res.end(JSON.stringify(value));
   }
-  if (req.method !== 'POST' || req.url !== '/reply') return reply(404);
+  const guard = req.url === '/analyze';
+  if (req.method !== 'POST' || (!guard && req.url !== '/reply')) return reply(404);
   if (!key) return reply(503);
   if (!remaining) return reply(429);
   try {
@@ -17,23 +18,37 @@ http.createServer(async (req, res) => {
     let bytes = 0;
     for await (const chunk of req) {
       bytes += chunk.length;
-      if (bytes > 8192) return reply(413);
+      if (bytes > (guard ? 2400000 : 8192)) return reply(413);
       chunks.push(chunk);
     }
     let body;
     try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { return reply(400); }
-    if (typeof body?.text !== 'string' || !body.text.trim() || body.text.length > 2000) return reply(400);
+    let parts, instruction, generationConfig;
+    if (guard) {
+      const { buildAnalysis } = await import('./scam.mjs');
+      const analysis = buildAnalysis(body);
+      if (!analysis) return reply(400);
+      ({parts, instruction, generationConfig} = analysis);
+    } else {
+      if (typeof body?.text !== 'string' || !body.text.trim() || body.text.length > 2000) return reply(400);
+      parts = [{text:body.text}]; instruction = systemPrompt; generationConfig = {maxOutputTokens:768};
+    }
     if (!remaining) return reply(429);
     remaining--;
     const result = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent', {
       method:'POST', headers:{'Content-Type':'application/json','x-goog-api-key':key},
       signal:AbortSignal.timeout(12000),
-      body:JSON.stringify({system_instruction:{parts:[{text:systemPrompt}]},contents:[{role:'user',parts:[{text:body.text}]}],generationConfig:{maxOutputTokens:768}})
+      body:JSON.stringify({system_instruction:{parts:[{text:instruction}]},contents:[{role:'user',parts}],generationConfig})
     });
     if (!result.ok) return reply(502);
     const candidate = (await result.json()).candidates?.[0];
     const text = candidate?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join('').trim();
     if (!text || candidate.finishReason !== 'STOP') return reply(502);
+    if (guard) {
+      const { parseVerdict } = await import('./scam.mjs');
+      const verdict = parseVerdict(text);
+      return verdict ? reply(200,verdict) : reply(502);
+    }
     reply(200,{text});
   } catch { reply(502); }
 }).listen(Number(process.env.PORT || 8080),process.env.HOST || '127.0.0.1');
