@@ -27,10 +27,25 @@ class WakeScreen:Activity() {
         setContentView(ScrollView(this).apply {isFillViewport=true;addView(panel)})
         localRoute=Route.values().firstOrNull { it.name==intent.getStringExtra("route") } ?: Route.TALK
         localText=intent.getStringExtra("reply").orEmpty()
-        if(localText.isNotBlank() && ChanakyaWakeService.instance==null) {
+        intent.getStringExtra("question")?.let { words ->
+            if(state==null) java.util.concurrent.Executors.newSingleThreadExecutor().apply {
+                execute {
+                    val answer=runCatching { Brain.reply(applicationContext,words) }
+                    runOnUiThread {
+                        if(!isDestroyed && !isFinishing) {
+                            localText=answer.getOrNull()?.text ?: (localText+"\n"+answer.exceptionOrNull()?.message)
+                            refresh()
+                            if(!locked && answer.isSuccess) narrator?.speak(localText,android.speech.tts.TextToSpeech.QUEUE_ADD,null,"details")
+                        }
+                    }
+                }
+                shutdown()
+            }
+        }
+        if(localText.isNotBlank() && intent.hasExtra("route")) {
             narrator=android.speech.tts.TextToSpeech(this) { code ->
                 if(!isDestroyed && !locked && code==android.speech.tts.TextToSpeech.SUCCESS && narrator?.let(`in`.chanakya.assistance.voice.TeluguVoice::configureSpeech)==true)
-                    narrator?.speak(localText.take(3500),android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"calm")
+                    narrator?.apply { toneFor(localRoute) }?.speak(localText.take(3500),android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"calm")
             }
         }
         refresh()
@@ -63,7 +78,7 @@ class WakeScreen:Activity() {
     }
     fun refresh() {
         if(!::panel.isInitialized) return
-        val service=ChanakyaWakeService.instance
+        val service=if(intent.hasExtra("route")) null else ChanakyaWakeService.instance
         val route=service?.destination ?: localRoute
         panel.removeAllViews()
         panel.setBackgroundColor(when(route){Route.SCAM->0xff871d28.toInt();Route.CALM,Route.CRISIS->0xff075955.toInt();else->0xff152837.toInt()})

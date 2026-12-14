@@ -26,10 +26,20 @@ fun route(words:String):Route {
     return when {
         matches("kill myself","suicide","self harm","end my life","ఆత్మహత్య","చనిపోవా","చచ్చిపోవా","chanipovali","chachipovali")->Route.CRISIS
         matches("record che","recording che","రికార్డ్","రికార్డు","రికార్డ్ చెయ్")->Route.RECORD
-        matches("digital arrest","scam","fraud","suspicious call","otp","ఓటీపీ","ఓటిపి","స్కామ్","మోసం","mosam","అనుమానాస్పద")->Route.SCAM
-        matches("panta","crop","farm","వ్యవసాయ","పంట","రైతు")->Route.CROP
+        matches("police call","పోలీస్ కాల్","పోలీసు కాల్","loan app","లోన్ యాప్","digital arrest","scam","fraud","suspicious call","otp","ఓటీపీ","ఓటిపి","స్కామ్","ఆర్థిక మోసం","డబ్బు మోసం","అనుమానాస్పద")->Route.SCAM
+        matches("panta aaku","crop photo","పంట ఆకు","leaf photo")->Route.CROP
         matches("vision","na mundu","naa mundu","నా ముందు","కెమెరా","camera")->Route.VISION
-        matches("angry","hurt","cry","betray","panic","kopam","badha","baadha","edupu","కోపం","బాధ","ఏడుపు","ఏడుస్తు","భయం","దిగులు")->Route.CALM
+        matches("sad","heartbroken","impulsive","గుండె","ద్రోహం","బాధగా","angry","hurt","cry","betray","panic","kopam","badha","baadha","edupu","కోపం","బాధ","ఏడుపు","ఏడుస్తు","భయం","దిగులు")->Route.CALM
         else->Route.TALK
     }
+}
+
+fun android.speech.tts.TextToSpeech.toneFor(route:Route) {
+    val (rate,pitch)=when(route) {
+        Route.CALM,Route.CRISIS -> 0.80f to 0.92f
+        Route.SCAM -> 0.95f to 1.05f
+        else -> 0.90f to 1.0f
+    }
+    setSpeechRate(rate)
+    setPitch(pitch)
 }

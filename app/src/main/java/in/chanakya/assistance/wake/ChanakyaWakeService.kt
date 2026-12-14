@@ -26,6 +26,8 @@ class ChanakyaWakeService:Service() {
     private var closing=false
     private var suspended=false
     private var failures=0
+    private var wakeLanguage="te-IN"
+    private var commandLanguage="te-IN"
     private var wakeLock:PowerManager.WakeLock?=null
     private val worker=Executors.newSingleThreadExecutor()
     private val h=Handler(Looper.getMainLooper())
@@ -117,7 +119,11 @@ class ChanakyaWakeService:Service() {
         drop(); val token=epoch
         state=if(command) State.COMMAND else State.WAIT
         try {
-            val recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(this); engine=recognizer
+            val language=if(command) commandLanguage else wakeLanguage
+            val recognizer=if(command && SpeechRecognizer.isRecognitionAvailable(this))
+                SpeechRecognizer.createSpeechRecognizer(this)
+            else SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            engine=recognizer
             recognizer.setRecognitionListener(object:RecognitionListener {
                 private fun handle(bundle:Bundle?,final:Boolean) {
                     if(token!=epoch || closing) return
@@ -145,18 +151,30 @@ class ChanakyaWakeService:Service() {
                     if(error==SpeechRecognizer.ERROR_NO_MATCH || error==SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                         failures=0; if(command) idle() else restart(false,350);return
                     }
-                    if(error==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS || error==12 || error==13 || ++failures>=6) {
+                    if(error in 12..13) {
+                        if(language=="te-IN") {
+                            if(command) commandLanguage="en-IN" else wakeLanguage="en-IN"
+                            restart(command,300)
+                        } else if(command) {
+                            message="Speech error $error. Try typing in Talk."
+                            surface()
+                            idle()
+                        } else terminate("Offline wake language unavailable. Use Talk or install English (India).")
+                        return
+                    }
+                    if(error==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS || ++failures>=6) {
                         terminate("Android speech error $error. Check the offline Telugu speech pack and microphone access.");return
                     }
                     restart(command,(500L shl failures.coerceAtMost(4)))
                 }
             })
-            recognizer.startListening(TeluguVoice.recognitionRequest().putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
+            recognizer.startListening(TeluguVoice.recognitionRequest().putExtra(RecognizerIntent.EXTRA_LANGUAGE,language)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true))
             h.postDelayed(recognitionTimeout,if(command) 18000 else 60000)
         } catch(e:RuntimeException) { terminate(e.message ?: "On-device recognition failed") }
     }
     private fun wake(tail:String) {
+        commandLanguage="te-IN"
         drop(); complete=false; state=State.PROMPT; sequence++; destination=Route.TALK; transcript=""; message="చెప్పండి, నేను వింటున్నాను..."
         releaseLock(); wakeLock=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Chanakya:VoiceTurn").apply { acquire(60000) }
         surface()
@@ -193,7 +211,8 @@ class ChanakyaWakeService:Service() {
                 val result=runCatching { Brain.reply(this,words) }
                 h.post {
                     if(token==epoch && !closing) {
-                        message=result.getOrElse { "Gemini: "+(it.message ?: it.javaClass.simpleName) }
+                        result.getOrNull()?.let { destination=it.route }
+                        message=result.map { it.text }.getOrElse { "Gemini: "+(it.message ?: it.javaClass.simpleName) }
                         surface(); say(if(result.isSuccess) message else "జెమిని సమాధానం అందుబాటులో లేదు.") { complete=true; (WakeApp.visible as? WakeScreen)?.dispatch(); idle() }
                     }
                 }
@@ -207,6 +226,7 @@ class ChanakyaWakeService:Service() {
     }
     private fun say(text:String,done:()->Unit) {
         cancelSpeech(); speechId=java.util.UUID.randomUUID().toString(); afterSpeech=done
+        tts?.toneFor(destination)
         if(speechReady && tts?.speak(text.take(3500),TextToSpeech.QUEUE_FLUSH,null,speechId)==TextToSpeech.SUCCESS)
             h.postDelayed(speechTimeout,45000)
         else finishSpeech(speechId)

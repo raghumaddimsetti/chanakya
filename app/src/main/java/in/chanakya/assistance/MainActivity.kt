@@ -1,6 +1,7 @@
 package `in`.chanakya.assistance
 
 import android.Manifest
+import `in`.chanakya.assistance.wake.*
 import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
@@ -213,6 +214,14 @@ class MainActivity : Activity() {
                     if (Build.VERSION.SDK_INT >= 28) outlineSpotShadowColor = Color.CYAN
                 }
                 panel.addView(orb,LinearLayout.LayoutParams(dp(188),dp(188)))
+                panel.addView(button("Type a message • టైప్ చేయండి") {
+                    val input=EditText(this)
+                    AlertDialog.Builder(this).setView(input).setTitle("Talk").setNegativeButton("Cancel",null)
+                        .setPositiveButton("Send") { _,_ ->
+                            val text=input.text.toString().trim()
+                            if(text.isNotEmpty()) { cancelVoice(); respond(text,generation) }
+                        }.show()
+                })
                 status.text = "ఆర్బ్ నొక్కండి లేదా ఫోన్ రెండుసార్లు కుదపండి."
             }
             1 -> { status.text = "అనుమానంగా ఉంటే డబ్బు పంపడం ఆపండి."; dialButton(SafetyLine.CYBER_CRIME,"Cyber Crime • 1930") }
@@ -263,7 +272,7 @@ class MainActivity : Activity() {
             }.show()
     }
     private fun permitted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
-    private fun listen() {
+    private fun listen(language:String="te-IN") {
         `in`.chanakya.assistance.wake.ChanakyaWakeService.instance?.let { it.manualWake();return }
         if (!active || !home || tab != 0 || thinking || recognizer != null || waitingPermission || alert?.isShowing == true) return
         if (!permitted(Manifest.permission.RECORD_AUDIO)) {
@@ -287,7 +296,11 @@ class MainActivity : Activity() {
                 override fun onPartialResults(results: Bundle?) {}
                 override fun onError(error: Int) {
                     if (token != generation || recognizer !== session) return
-                    recognizer = null; session.destroy(); fallback()
+                    recognizer = null
+                    session.destroy()
+                    if(error in 12..13 && language=="te-IN") {
+                        handler.postDelayed({ if(active && generation==token) listen("en-IN") },300)
+                    } else status.text="Speech error $error • Tap Type a message to continue."
                 }
                 override fun onResults(results: Bundle?) {
                     if (token != generation || recognizer !== session) return
@@ -297,7 +310,7 @@ class MainActivity : Activity() {
                 }
             })
             status.text = "వింటున్నాను…"
-            session.startListening(TeluguVoice.recognitionRequest())
+            session.startListening(TeluguVoice.recognitionRequest().putExtra(RecognizerIntent.EXTRA_LANGUAGE,language))
         } catch (_: RuntimeException) { cancelVoice(); fallback() }
     }
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
@@ -326,15 +339,16 @@ class MainActivity : Activity() {
         if (listOf("suicide","kill myself","end my life","self harm","చనిపోవా","చచ్చిపోవా","ఆత్మహత్య","చావాలని","chanipovali","chachipovali").any(lower::contains)) {
             crisis(); return
         }
-        if (listOf("scam","fraud","స్కామ్","మోసం","ఓటీపీ","otp").any(lower::contains)) {
-            startActivity(Intent(this, `in`.chanakya.assistance.guard.GuardActivity::class.java).putExtra("draft", words)); return
+        val situation=route(words)
+        if(situation==Route.SCAM) {
+            showMood(Route.SCAM,"జాగ్రత్త! డబ్బులు పంపకండి, ఓటీపీ చెప్పకండి. 1930కి కాల్ చేయండి.",words)
+            return
         }
-        val network = getSystemService(android.net.ConnectivityManager::class.java)
         if (`in`.chanakya.assistance.life.LifeActivity.isRecordCommand(words)) {
             startActivity(Intent(this, `in`.chanakya.assistance.life.RecorderActivity::class.java))
             return
         }
-        val visionMode = `in`.chanakya.assistance.vision.VisionMode.command(words)
+        val visionMode = `in`.chanakya.assistance.vision.VisionMode.command(words) ?: when(situation) { Route.VISION -> `in`.chanakya.assistance.vision.VisionMode.SCENE; Route.CROP -> `in`.chanakya.assistance.vision.VisionMode.CROP; else -> null }
         if (visionMode != null) {
             startActivity(Intent(this, `in`.chanakya.assistance.vision.VisionActivity::class.java).putExtra("capture",visionMode.name))
             return
@@ -347,16 +361,24 @@ class MainActivity : Activity() {
                 if(active && token==generation) {
                     thinking=false
                     response.onSuccess { reply ->
-                        status.text=reply
-                        if(`in`.chanakya.assistance.wake.route(words)==`in`.chanakya.assistance.wake.Route.CALM)
-                            startActivity(Intent(this,`in`.chanakya.assistance.wake.WakeScreen::class.java).putExtra("route","CALM").putExtra("reply",reply))
-                        else speak(reply)
-                    }.onFailure { failure -> fallback(); status.text="Gemini: "+(failure.message ?: failure.javaClass.simpleName) }
+                        status.text=reply.text
+                        if(reply.route==Route.CALM || reply.route==Route.SCAM) showMood(reply.route,reply.text)
+                        else { tts?.toneFor(Route.TALK); speak(reply.text) }
+                    }.onFailure { failure ->
+                        if(situation==Route.CALM) showMood(Route.CALM,"మీ బాధ అర్థమవుతోంది. కాసేపు నెమ్మదిగా ఊపిరి తీసుకోండి.")
+                        else fallback()
+                        status.text="Gemini: "+(failure.message ?: failure.javaClass.simpleName)
+                    }
                 }
             }
         }
     }
+    private fun showMood(mood:Route,text:String,question:String?=null) {
+        startActivity(Intent(this,WakeScreen::class.java).putExtra("route",mood.name)
+            .putExtra("reply",text).putExtra("question",question))
+    }
     private fun crisis() {
+        tts?.toneFor(Route.CRISIS)
         val contact = prefs.getString("contact",null)
         val enabled = contact != null && permitted(Manifest.permission.SEND_SMS)
         val message = "నేను మీతో ఉన్నాను. మీకు నమ్మకమైన వ్యక్తితో ఇప్పుడు మాట్లాడండి."
