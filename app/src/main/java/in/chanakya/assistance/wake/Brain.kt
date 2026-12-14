@@ -54,7 +54,7 @@ object Brain {
         val api=personal(context)
         val direct=api.isNotBlank()
         require(direct || BuildConfig.API_URL.isNotBlank()) { "Gemini API key missing. Open My Circle & Privacy → Gemini API key." }
-        val url=if(direct) "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent" else BuildConfig.API_URL
+        val url=if(direct) "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent" else BuildConfig.API_URL
         val conn=URL(url).openConnection() as HttpsURLConnection
         try {
             conn.connectTimeout=6000; conn.readTimeout=15000; conn.instanceFollowRedirects=false

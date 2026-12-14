@@ -76,7 +76,7 @@ class CircleActivity:LifePage() {
                 }.show()
         }
         heading("Gemini API key • personal device")
-        note("Spoken requests use your saved key with Gemini 2.5 Flash. Save an empty field to remove the key and use the configured relay.")
+        note("Spoken requests use your saved key with Gemini 3.5 Flash Lite. Save an empty field to remove the key and use the configured relay.")
         val apiKey=field("Gemini API key").apply {
             inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             isSaveEnabled=false
