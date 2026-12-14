@@ -33,6 +33,7 @@ class LifeActivity:LifePage() {
     private lateinit var place:EditText
     private lateinit var district:EditText
     private lateinit var stateName:EditText
+    private lateinit var ask:Button
     private lateinit var news:Button
     private var voiceTarget="words"
     private var tts:TextToSpeech?=null
@@ -49,6 +50,31 @@ class LifeActivity:LifePage() {
         button("🎙 Speak description • తెలుగు") { speech("words") }
         price=field("Unit price or expense amount ₹",s?.getString("price").orEmpty())
         price.inputType=8194
+        ask=button("Ask Gemini • Send description only") {
+            val prompt=words.text.toString().trim()
+            if(prompt.isBlank()) result.text="Type or speak a question in Description."
+            else {
+                ask.isEnabled=false
+                news.isEnabled=false
+                val token=++ticket
+                result.text="ఒక్క క్షణం…"
+                worker.execute {
+                    val answer=runCatching {
+                        `in`.chanakya.assistance.wake.Brain.generate(applicationContext,
+                            "Help with student, farming or business tasks in simple Telugu. Draft templates with placeholders for missing details. Never claim to save items or schedule reminders. Do not invent live prices or forecasts.",
+                            prompt.take(4000)) ?: "Save a Gemini key in My Circle."
+                    }.getOrDefault("Gemini unavailable. Check connection and Settings.")
+                    runOnUiThread {
+                        if(foreground && ticket==token) {
+                            ask.isEnabled=true
+                            news.isEnabled=true
+                            result.text=answer
+                            if(ready) tts?.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"life")
+                        }
+                    }
+                }
+            }
+        }
         button("🎙 Speak amount") { speech("price") }
         qty=field("Quantity",s?.getString("qty") ?: "1"); qty.inputType=8194
         button("🎙 Speak quantity") { speech("qty") }
@@ -154,7 +180,7 @@ class LifeActivity:LifePage() {
         val town=place.text.toString().trim(); val dist=district.text.toString().trim(); val state=stateName.text.toString().trim()
         if(listOf(town,dist,state).any { it.isEmpty() || it.length>80 }) { result.text="Enter town, district and state (up to 80 characters each)."; return }
         data.edit().putString("town",town).putString("district",dist).putString("state",state).apply()
-        val token=++ticket; news.isEnabled=false; result.text="బులెటిన్ సిద్ధమవుతోంది…"
+        val token=++ticket; ask.isEnabled=false; news.isEnabled=false; result.text="బులెటిన్ సిద్ధమవుతోంది…"
         worker.execute {
             val text=runCatching {
                 val c=URL(URL(BuildConfig.API_URL),"bulletin").openConnection() as HttpsURLConnection
@@ -166,11 +192,11 @@ class LifeActivity:LifePage() {
                     response.getString("weather")+"\n"+response.getString("market")
                 } finally { c.disconnect() }
             }.getOrDefault("ప్రస్తుతం వాతావరణం, మార్కెట్ ధరలు అందుబాటులో లేవు.")+"\n"+warning
-            runOnUiThread { if(foreground && ticket==token) { news.isEnabled=true; result.text=text; if(ready) tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"bulletin") else result.announceForAccessibility(text) } }
+            runOnUiThread { if(foreground && ticket==token) { ask.isEnabled=true; news.isEnabled=true; result.text=text; if(ready) tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"bulletin") else result.announceForAccessibility(text) } }
         }
     }
     override fun onResume() { super.onResume(); foreground=true }
-    override fun onPause() { foreground=false; ticket++; news.isEnabled=true; tts?.stop(); super.onPause() }
+    override fun onPause() { foreground=false; ticket++; ask.isEnabled=true; news.isEnabled=true; tts?.stop(); super.onPause() }
     override fun onSaveInstanceState(out:Bundle) {
         out.putString("words",words.text.toString()); out.putString("price",price.text.toString()); out.putString("qty",qty.text.toString()); out.putString("voiceTarget",voiceTarget); super.onSaveInstanceState(out)
     }

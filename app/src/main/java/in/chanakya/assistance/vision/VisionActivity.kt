@@ -117,7 +117,7 @@ class VisionActivity : ComponentActivity() {
         val still=camera
         if (still==null || preview.previewStreamState.value!=PreviewView.StreamState.STREAMING) { message("Camera is not ready. Try again."); return }
         stopSpeech()
-        if (BuildConfig.API_URL.isBlank() || getSystemService(ConnectivityManager::class.java).activeNetwork==null) { offline(); return }
+        if (getSystemService(ConnectivityManager::class.java).activeNetwork==null) { offline(); return }
         val mode=VisionMode.values()[modes.selectedItemPosition]
         val token=++generation
         busy=true; capture.isEnabled=false; message("చిత్రం చదువుతున్నాను…")
@@ -127,7 +127,7 @@ class VisionActivity : ComponentActivity() {
                 val response=runCatching {
                     val encoded=try { if (generation!=token) return; VisionRequest.encode(image) } finally { image.close() }
                     if (generation!=token) return
-                    VisionRequest.describe(mode,encoded)
+                    VisionRequest.describe(applicationContext,mode,encoded)
                 }.getOrNull()
                 runOnUiThread {
                     if (generation==token) {

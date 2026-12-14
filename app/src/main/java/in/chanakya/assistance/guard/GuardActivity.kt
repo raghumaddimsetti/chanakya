@@ -123,9 +123,13 @@ class GuardActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeList
         clearResult()
         val token = generation
         val source = kind
+        if(image==null && ScamAnalyzer.localRed(words)) {
+            show(Verdict("RED","Local keyword alert • Verify independently"))
+            return
+        }
         analyze.isEnabled = false; status.text = "Checking…"
         worker.execute {
-            val result = ScamAnalyzer.analyze(contentResolver,source,words,image)
+            val result = ScamAnalyzer.analyze(applicationContext,source,words,image)
             runOnUiThread {
                 if (!isFinishing && !isDestroyed && token == generation) show(result)
             }
@@ -134,7 +138,7 @@ class GuardActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeList
     private fun show(result:Verdict) {
         analyze.isEnabled = true
         val (title,color,audio) = when(result.level) {
-            "RED" -> Triple("🔴 RED • Danger • మోసం!",0xff941e27.toInt(),R.raw.guard_red)
+            "RED" -> Triple("🔴 RED • జాగ్రత్త! ఇది సైబర్ మోసం",0xff941e27.toInt(),R.raw.guard_red)
             "GREEN" -> Triple("🟢 GREEN • Normal",0xff18563a.toInt(),R.raw.guard_green)
             else -> Triple("🟡 YELLOW • Caution",0xff705100.toInt(),R.raw.guard_yellow)
         }

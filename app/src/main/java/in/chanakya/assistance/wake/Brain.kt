@@ -41,6 +41,41 @@ object Brain {
         cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,Base64.decode(prefs.getString("iv",""),0)))
         return String(cipher.doFinal(Base64.decode(data,0)))
     }
+    private const val endpoint="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite"
+
+    // Only an absent key permits fallback to the legacy relay.
+    fun generate(context:Context,instruction:String,text:String,jpeg:String?=null,json:Boolean=false):String? {
+        val api=personal(context).trim()
+        if(api.isEmpty()) return null
+        val parts=JSONArray().put(JSONObject().put("text",text))
+        if(jpeg!=null) parts.put(JSONObject().put("inline_data",
+            JSONObject().put("mime_type","image/jpeg").put("data",jpeg)))
+        val config=JSONObject().put("temperature",0.2).put("maxOutputTokens",if(json) 256 else 1024)
+        if(json) config.put("responseMimeType","application/json")
+        val body=JSONObject()
+            .put("system_instruction",JSONObject().put("parts",JSONArray().put(JSONObject().put("text",instruction))))
+            .put("contents",JSONArray().put(JSONObject().put("role","user").put("parts",parts)))
+            .put("generationConfig",config)
+        val c=URL("$endpoint:generateContent").openConnection() as HttpsURLConnection
+        try {
+            c.instanceFollowRedirects=false
+            c.connectTimeout=6000
+            c.readTimeout=20000
+            c.requestMethod="POST"
+            c.doOutput=true
+            c.setRequestProperty("Content-Type","application/json")
+            c.setRequestProperty("x-goog-api-key",api)
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            check(c.responseCode==200) { "Gemini HTTP "+c.responseCode }
+            val result=JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+            val output=result.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
+            return (0 until output.length()).joinToString("") {
+                val part=output.getJSONObject(it)
+                if(part.optBoolean("thought")) "" else part.optString("text")
+            }.trim().also { require(it.isNotEmpty()) }
+        } finally { c.disconnect() }
+    }
+
     data class Answer(val text:String,val route:Route)
     private val history=Conversation<JSONObject>()
     private const val prompt="""You are Chanakya AI, a deeply empathetic, wise Telugu elder sibling and guardian. Detect the user's exact emotion and situation from their words and respond in natural, conversational Telugu (2-3 short sentences max):
@@ -55,7 +90,7 @@ Start every response with exactly one uppercase mood code ANGRY, SAD, SCAM, DANG
         val api=personal(context)
         val direct=api.isNotBlank()
         require(direct || BuildConfig.API_URL.isNotBlank()) { "Gemini API key missing. Open My Circle & Privacy → Gemini API key." }
-        val url=if(direct) "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse" else BuildConfig.API_URL
+        val url=if(direct) "$endpoint:streamGenerateContent?alt=sse" else BuildConfig.API_URL
         val conn=URL(url).openConnection() as HttpsURLConnection
         try {
             conn.connectTimeout=6000; conn.readTimeout=15000; conn.instanceFollowRedirects=false
