@@ -67,8 +67,8 @@ class GuardActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeList
         action("Scan QR code") {
             val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
             GmsBarcodeScanning.getClient(this,options).startScan()
-                .addOnSuccessListener(this) { code -> useText("qr",code.rawValue) }
-                .addOnFailureListener(this) { status.text = "QR scanner unavailable. Paste the QR text or choose its screenshot." }
+                .addOnSuccessListener { code -> if (!isDestroyed && !isFinishing) useText("qr",code.rawValue) }
+                .addOnFailureListener { if (!isDestroyed && !isFinishing) status.text = "QR scanner unavailable. Paste the QR text or choose its screenshot." }
         }
         action("Describe call • తెలుగు") {
             launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
