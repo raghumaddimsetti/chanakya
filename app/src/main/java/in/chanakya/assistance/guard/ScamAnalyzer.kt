@@ -12,7 +12,7 @@ import org.json.JSONObject
 
 data class Verdict(val level:String, val detail:String)
 object ScamAnalyzer {
-    private val danger=Regex("""(?i)(?<![a-z])(?:o[ .-]*t[ .-]*p|k[ .-]*y[ .-]*c|arrest(?:ed)?|police|lottery|links?)(?![a-z])|https?://|www\.|ఓ\s*టి\s*ప[ీి]|కే\s*వై\s*సీ|అరెస్ట్|అరెస్టు|పోలీస|లాటరీ|లింక్""")
+    private val danger=Regex("""(?i)(?<![a-z])(?:o[ .-]*t[ .-]*p|k[ .-]*y[ .-]*c|arrest(?:ed)?|police|lottery|links?)(?![a-z])|https?://|www\.|ఓ\s*ట[ీి]\s*ప[ీి]|కే\s*వై\s*సీ|అరెస్ట్|అరెస్టు|పోలీస|లాటరీ|లింక్""")
     fun localRed(text:String)=danger.containsMatchIn(java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFKC))
     private fun jpeg(resolver:ContentResolver,uri:Uri):String {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

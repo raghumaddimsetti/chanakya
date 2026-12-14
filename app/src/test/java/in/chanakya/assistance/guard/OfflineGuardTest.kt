@@ -5,7 +5,7 @@ import org.junit.Assert.*
 
 class OfflineGuardTest {
     @Test fun immediateRed() {
-        listOf("OTP","KYC","arrest","POLICE","Lottery","link","O.T.P","K Y C","ఓటీపీ","పోలీసులు","లింక్","https://example.org").forEach {
+        listOf("OTP","KYC","arrest","POLICE","Lottery","link","O.T.P","K Y C","ఓటీపీ","ఓటిపి","ఓ టీ పీ","పోలీసులు","లింక్","https://example.org").forEach {
             assertTrue(it,ScamAnalyzer.localRed("Message: $it!"))
         }
     }
