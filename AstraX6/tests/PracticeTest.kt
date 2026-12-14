@@ -4,8 +4,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 fun main() {
-    val bank = (0..119).map(Practice::question)
-    check(bank.map { it.text }.distinct().size == 120)
+    val bank = (0..10003).map(Practice::question)
+    check(bank.map { it.text }.distinct().size == 10004)
     bank.forEachIndexed { id, q ->
         check(q.choices.toSet().size == 4 && q.choices.size == 4)
         check(q.answer in q.choices && q.choices.all { it > 0 })
@@ -27,5 +27,5 @@ fun main() {
     val rows = listOf(Spend(day, "Food", 5), Spend(day, "Food", 25),
         Spend(day, "Study", 100), Spend(day.minusDays(1), "Food", 200))
     check(Ledger.totals(rows, YearMonth.from(day)) == mapOf("Food" to 30L, "Study" to 100L))
-    println("120 practice questions, revision, amount and month checks passed")
+    println("10004 practice questions, revision, amount and month checks passed")
 }

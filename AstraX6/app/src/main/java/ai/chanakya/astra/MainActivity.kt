@@ -14,18 +14,38 @@ import org.json.JSONArray
 
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("settings", 0) }
-    private val codes = arrayOf("en-IN", "te-IN", "hi-IN")
+    private val codes =
+        arrayOf(
+            "en-IN",
+            "te-IN",
+            "hi-IN",
+            "ta-IN",
+            "kn-IN",
+            "ml-IN",
+            "mr-IN",
+            "bn-IN",
+            "gu-IN",
+            "pa-IN",
+            "or-IN",
+            "ur-IN",
+            "as-IN",
+        )
     private val roles =
         arrayOf("Friend", "Brother", "Sister", "Younger sibling", "Respectful elder", "Mentor")
+    private val themeId
+        get() = prefs.getInt("palette", if (prefs.getBoolean("gold", true)) 0 else 1).coerceIn(0, 4)
+
     private val gold
-        get() = prefs.getBoolean("gold", true)
+        get() = themeId == 0
 
     private val blue
-        get() = if (gold) Color.rgb(255, 207, 128) else Color.rgb(124, 223, 255)
+        get() =
+            Color.parseColor(listOf("#FFD180", "#7CDFFF", "#A4FBD0", "#D2BAFF", "#FFAF9F")[themeId])
 
     private val muted = Color.rgb(166, 184, 211)
     private val panel = Color.rgb(21, 32, 54)
     private lateinit var body: LinearLayout
+    private var wall: android.graphics.Bitmap? = null
     private var page = 0
     private var direct = false
     private var privateDialog: AlertDialog? = null
@@ -49,8 +69,17 @@ class MainActivity : Activity() {
             runCatching { Vault.get(this, "ai_preference").orEmpty() }.getOrDefault("")
         Brain.profile = runCatching { Vault.get(this, "profile").orEmpty() }.getOrDefault("")
         Brain.facts = runCatching { Vault.get(this, "facts").orEmpty() }.getOrDefault("")
+        wall =
+            android.graphics.BitmapFactory.decodeFile(
+                java.io.File(noBackupFilesDir, "wall.jpg").path
+            )
         direct = savedInstanceState?.getBoolean("direct") ?: false
-        render(savedInstanceState?.getInt("tab") ?: 0)
+        render(savedInstanceState?.getInt("tab") ?: if (intent.action == "astra.life") 9 else 0)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == "astra.life") render(9)
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -82,6 +111,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         privateDialog?.dismiss()
         expenses.close()
+        GeminiLive.observer = null
         VoiceService.observer = null
         super.onStop()
     }
@@ -158,13 +188,27 @@ class MainActivity : Activity() {
 
     private fun render(index: Int) {
         page = index
+        GeminiLive.observer = null
         VoiceService.observer = null
         timer?.cancel()
         val root =
             column().apply {
                 fitsSystemWindows = true
-                setBackgroundColor(if (gold) Color.BLACK else Color.rgb(7, 14, 29))
+                setBackgroundColor(
+                    Color.parseColor(
+                        listOf("#000000", "#070E1D", "#031B18", "#130D24", "#220E17")[themeId]
+                    )
+                )
                 setPadding(dp(12), dp(14), dp(12), dp(10))
+            }
+        if (index == 0)
+            wall?.let { image ->
+                val bg = android.graphics.drawable.BitmapDrawable(resources, image)
+                bg.setColorFilter(
+                    Color.argb(175, 0, 0, 0),
+                    android.graphics.PorterDuff.Mode.SRC_ATOP,
+                )
+                root.background = bg
             }
         body = column().apply { setPadding(dp(6), dp(6), dp(6), dp(18)) }
         root.addView(
@@ -183,7 +227,7 @@ class MainActivity : Activity() {
             row(*tabs.mapIndexed { i, s -> tile(s, i == page) { render(i) } }.toTypedArray())
         )
         setContentView(root)
-        label("C H A N A K Y A    /    ASTRA X", 13, blue, true)
+        label("C H A N A K Y A   /   ASTRA X   2.0", 13, blue, true)
         when (page) {
             0 -> home()
             1 -> today()
@@ -194,6 +238,9 @@ class MainActivity : Activity() {
             6 -> village()
             7 -> emergency()
             8 -> geminiPage()
+            9 -> life()
+            10 -> livePage()
+            11 -> tools()
         }
     }
 
@@ -213,7 +260,11 @@ class MainActivity : Activity() {
         val orb = Orb(this)
         body.addView(orb, -1, dp(238))
         val status = label("", 15, blue, true)
-        val talk = tile("", true) { voice(true) }
+        val talk =
+            tile("", true) {
+                if (GeminiLive.status != "Idle") stopService(Intent(this, GeminiLive::class.java))
+                else voice(true)
+            }
         orb.setOnClickListener {
             orb.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if (VoiceService.phase == VoicePhase.SPEAKING)
@@ -245,54 +296,27 @@ class MainActivity : Activity() {
         }
         VoiceService.observer = update
         update(VoiceService.phase)
+        GeminiLive.observer = { live ->
+            if (live == "Idle") update(VoiceService.phase)
+            else {
+                status.text = live
+                orb.phase = VoicePhase.LISTENING
+                talk.text = "End live session"
+                orb.contentDescription = talk.text
+            }
+        }
+        GeminiLive.observer?.invoke(GeminiLive.status)
         body.addView(
             row(
                 tile(if (Brain.key.isBlank()) "Connect Gemini" else "Gemini Chat", true) {
                     render(8)
                 },
-                tile(tr("Calculator", "లెక్కలు", "गणना")) {
-                    input("450 × 12  /  15% of 800") { s ->
-                        info(
-                            "Offline calculator",
-                            Calculator.solve(s)
-                                ?: "Use two numbers with +, − (hyphen), *, / or % of.",
-                        )
-                    }
-                },
+                tile("Live voice") { render(10) },
             )
         )
-        body.addView(row(tile("Routines") { render(5) }, tile("Screen guide") { screenMenu() }))
-        label("QUICK ACTIONS", 12, muted)
+        body.addView(row(tile("Life Mode") { render(9) }, tile("Study") { render(4) }))
         body.addView(row(tile("Vision") { render(3) }, tile("Guardian") { guardian() }))
-        body.addView(
-            row(
-                tile(tr("Tasks", "పనులు", "कार्य")) { Advanced.unlock(this) },
-                tile("Focus • 25 min") { render(1) },
-            )
-        )
-        body.addView(
-            row(
-                tile(tr("Study", "చదువు", "अभ्यास")) { render(4) },
-                tile(tr("Expenses", "ఖర్చులు", "खर्च")) { Advanced.unlock(this, 84) },
-            )
-        )
-        body.addView(
-            row(tile("Sarkari Mitra") { scheme() }, tile("Chanakya Niti") { scheme(true) })
-        )
-        if (OnDevice.installed(this))
-            button("Ask offline") {
-                input("Private question • no cloud") { q -> localJob { OnDevice.ask(this, q) } }
-            }
-        button("Actions • type a command") {
-            input("alarm 6:30 am / open maps / spent 450 on food") {
-                reviewAction(
-                    VoiceService.resolve(this, it)
-                        ?: Action.Help(
-                            "Try call +91… , whatsapp Hello, light on, timer 5 minutes or open YouTube."
-                        )
-                )
-            }
-        }
+        button("All tools  •  Routines, expenses, village & more") { render(11) }
         if (prefs.getBoolean("suggestions", false)) {
             val count =
                 runCatching {
@@ -313,6 +337,10 @@ class MainActivity : Activity() {
     }
 
     private fun voice(now: Boolean) {
+        if (GeminiLive.status != "Idle") {
+            render(10)
+            return
+        }
         if (VoiceService.phase !in listOf(VoicePhase.OFF, VoicePhase.ERROR)) {
             stopService(Intent(this, VoiceService::class.java))
             return
@@ -361,6 +389,17 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
         super.onRequestPermissionsResult(r, p, g)
+        if (r == 71 || r == 72) {
+            if (g.isNotEmpty() && g.all { it == PackageManager.PERMISSION_GRANTED })
+                requestLive(r == 72)
+            else toast("Microphone permission required.")
+            return
+        }
+        if (r == 73) {
+            if (g.firstOrNull() != PackageManager.PERMISSION_GRANTED)
+                toast("Notifications are off. Routine alerts will not show.")
+            return
+        }
         if (r == 2 || r == 3) {
             if (g.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                 if (r == 2) startActivity(Intent(this, LiveVision::class.java))
@@ -538,8 +577,28 @@ class MainActivity : Activity() {
 
     private fun settings() {
         label("Settings", 27)
-        button(if (gold) "Theme • switch to midnight blue" else "Theme • switch to AMOLED gold") {
-            prefs.edit().putBoolean("gold", !gold).apply()
+        val themes = arrayOf("AMOLED gold", "Midnight", "Mint", "Amethyst", "Sunset")
+        button("Theme • " + themes[themeId]) {
+            AlertDialog.Builder(this)
+                .setTitle("Choose a theme")
+                .setItems(themes) { _, i ->
+                    prefs.edit().putInt("palette", i).apply()
+                    render(2)
+                }
+                .show()
+        }
+        button("Live voice & screen settings") { render(10) }
+        button("Choose local wallpaper") {
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .setType("image/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE),
+                95,
+            )
+        }
+        button("Remove wallpaper") {
+            java.io.File(noBackupFilesDir, "wall.jpg").delete()
+            wall = null
             render(2)
         }
         label("Assistant language", 15, blue)
@@ -557,7 +616,21 @@ class MainActivity : Activity() {
             }
         val language =
             selector(
-                arrayOf("English", "తెలుగు", "हिन्दी"),
+                arrayOf(
+                    "English",
+                    "తెలుగు",
+                    "हिन्दी",
+                    "தமிழ்",
+                    "ಕನ್ನಡ",
+                    "മലയാളം",
+                    "मराठी",
+                    "বাংলা",
+                    "ગુજરાતી",
+                    "ਪੰਜਾਬੀ",
+                    "ଓଡ଼ିଆ",
+                    "اردو",
+                    "অসমীয়া",
+                ),
                 codes.indexOf(prefs.getString("language", "en-IN")),
             )
         label("How should I address you?", 15, blue)
@@ -649,6 +722,7 @@ class MainActivity : Activity() {
         }
         button("Disconnect & clear chat") {
             chat.clear()
+            stopService(Intent(this, GeminiLive::class.java))
             Brain.session = Brain.Session()
             Thread { Brain.clear() }.start()
             toast("Disconnected")
@@ -761,11 +835,34 @@ class MainActivity : Activity() {
                     "Digital arrest warning",
                     "Payment request",
                     "Emergency contacts",
+                    "Scan QR image offline",
+                    "Loan offer",
+                    "Deepfake checklist",
                 )
             ) { _, index ->
                 when (index) {
                     0 -> safety()
                     4 -> render(7)
+                    5 ->
+                        startActivityForResult(
+                            Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                .setType("image/*")
+                                .addCategory(Intent.CATEGORY_OPENABLE),
+                            94,
+                        )
+                    6 ->
+                        input("Paste loan message without private details") {
+                            info(
+                                "Loan offer",
+                                Guardian.assess(it) +
+                                    "\nVerify the lender independently and avoid upfront fees.",
+                            )
+                        }
+                    7 ->
+                        info(
+                            "Verify the caller",
+                            "Voice and faces can be imitated. Call back on a known number before acting. This app cannot establish media authenticity.",
+                        )
                     else ->
                         input("Paste text without private codes • local check") { text ->
                             val guidance =
@@ -871,6 +968,57 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 95) {
+            if (resultCode == RESULT_OK && data != null)
+                Thread {
+                        runCatching {
+                                val bytes =
+                                    android.util.Base64.decode(
+                                        Advanced.image(this, data),
+                                        android.util.Base64.DEFAULT,
+                                    )
+                                val bmp =
+                                    requireNotNull(
+                                        android.graphics.BitmapFactory.decodeByteArray(
+                                            bytes,
+                                            0,
+                                            bytes.size,
+                                        )
+                                    )
+                                java.io.File(noBackupFilesDir, "wall.jpg").writeBytes(bytes)
+                                runOnUiThread {
+                                    if (!isDestroyed) {
+                                        wall = bmp
+                                        render(0)
+                                    }
+                                }
+                            }
+                            .onFailure { runOnUiThread { toast("Image unavailable") } }
+                    }
+                    .start()
+            return
+        }
+        if (requestCode == 93 || requestCode == 94) {
+            if (resultCode == RESULT_OK && data != null) {
+                if (requestCode == 93) beginLive(data)
+                else
+                    data.data?.let { uri ->
+                        Thread {
+                                val result =
+                                    runCatching { ToolsV2.qr(this, uri) }
+                                        .getOrDefault(
+                                            "No readable QR. Try a sharper, cropped image."
+                                        )
+                                runOnUiThread {
+                                    if (!isDestroyed && hasWindowFocus())
+                                        info("Guardian • offline QR", result)
+                                }
+                            }
+                            .start()
+                    }
+            }
+            return
+        }
         if (requestCode == 85) {
             val pending = draft
             draft = null
@@ -967,7 +1115,7 @@ class MainActivity : Activity() {
     private var missed = setOf<Int>()
 
     private fun study() {
-        label("GURU   /   CSAT", 14, blue)
+        label("GURU   /   CSAT • 10,004 number drills", 14, blue)
         label(tr("Aptitude practice", "ఆప్టిట్యూడ్ అభ్యాసం", "योग्यता अभ्यास"), 26)
         if (queue.isEmpty() || cursor >= queue.size) {
             if (queue.isNotEmpty()) label("Score   $score / ${queue.size}", 24, blue)
@@ -976,7 +1124,7 @@ class MainActivity : Activity() {
                     Vault.get(this, "revision")
                         ?.split(",")
                         ?.mapNotNull { it.toIntOrNull() }
-                        ?.filter { it in 0..119 }
+                        ?.filter { it in 0..10003 }
                         ?.toSet()
                         .orEmpty()
             } catch (e: Exception) {
@@ -991,10 +1139,10 @@ class MainActivity : Activity() {
             val weak = Mentor.weakest(missed)
             if (weak != null)
                 button("Practice • " + Mentor.topics[weak]) {
-                    startRound((0..119).filter { it % 4 == weak }.shuffled().take(5))
+                    startRound((0..10003).filter { it % 4 == weak }.shuffled().take(5))
                 }
             val due =
-                (0..119).filter {
+                tracked().filter {
                     reviewState(it)?.due?.let { d ->
                         d <= java.time.LocalDate.now().toEpochDay()
                     } == true
@@ -1025,7 +1173,45 @@ class MainActivity : Activity() {
                 )
             }
             button("Current affairs • PIB") { web("https://pib.gov.in/") }
-            button("Start 5 questions") { startRound((0..119).shuffled().take(5)) }
+            button("Review calendar • next seven days") {
+                val now = java.time.LocalDate.now()
+                val plans = tracked().mapNotNull { reviewState(it) }
+                info(
+                    "Review calendar",
+                    (0L..6L).joinToString("\n") { day ->
+                        val date = now.plusDays(day)
+                        val amount =
+                            plans.count {
+                                if (day == 0L) it.due <= date.toEpochDay()
+                                else it.due == date.toEpochDay()
+                            }
+                        "$date    •    $amount questions"
+                    },
+                )
+            }
+            button("Adaptive • 10 questions") {
+                val level = prefs.getInt("difficulty", 0)
+                startRound((level * 1000..minOf(10003, level * 1000 + 999)).shuffled().take(10))
+            }
+            button("UPSC / APPSC / TGPSC study plan") {
+                coach(
+                    "Study planner",
+                    "Create a seven-day study calendar for my exam and available hours. Do not invent exam dates.",
+                )
+            }
+            button("Current affairs quiz from text") {
+                coach(
+                    "Current affairs",
+                    "Make five questions and a separate answer key from only the news text I supply.",
+                )
+            }
+            button("Mind map outline") {
+                coach(
+                    "Study map",
+                    "Build a hierarchical mind map outline with three levels and a revision question.",
+                )
+            }
+            button("Start 5 questions") { startRound((0..10003).shuffled().take(5)) }
             label("Revision queue  •  ${missed.size}", 19, blue)
             if (missed.isNotEmpty())
                 button("Retry missed questions") { startRound(missed.shuffled().take(5)) }
@@ -1043,6 +1229,19 @@ class MainActivity : Activity() {
                     if (picked != null) return@button
                     val correct = choice == q.answer
                     val next = Practice.revise(missed, id, correct)
+                    val date = java.time.LocalDate.now()
+                    prefs
+                        .edit()
+                        .putInt("attempt$date", prefs.getInt("attempt$date", 0) + 1)
+                        .putInt(
+                            "correct$date",
+                            prefs.getInt("correct$date", 0) + if (correct) 1 else 0,
+                        )
+                        .putInt(
+                            "difficulty",
+                            (prefs.getInt("difficulty", 0) + if (correct) 1 else -1).coerceIn(0, 9),
+                        )
+                        .apply()
                     try {
                         Vault.put(this, "revision", next.joinToString(","))
                     } catch (e: Exception) {
@@ -1511,6 +1710,7 @@ class MainActivity : Activity() {
     private fun village() {
         label(tr("Village", "గ్రామం", "गाँव"), 28)
         label("Open official portals for current information.", 15, muted)
+        button("Local forecast") { forecast() }
         button("Weather • IMD") { web("https://mausam.imd.gov.in/") }
         button("Mandi prices • AGMARKNET") { web("https://agmarknet.gov.in/") }
         button("PM-KISAN") { web("https://pmkisan.gov.in/") }
@@ -1580,17 +1780,18 @@ class MainActivity : Activity() {
                 label("Morning briefing", 22)
                 label(
                     "Review due • " +
-                        (0..119).count {
+                        tracked().count {
                             reviewState(it)?.due?.let { d ->
                                 d <= java.time.LocalDate.now().toEpochDay()
                             } == true
                         }
                 )
+                button("Local forecast") { forecast() }
                 button("Weather • IMD") { web("https://mausam.imd.gov.in/") }
             }
             1 -> {
                 prefs.edit().putLong("focusEnd", System.currentTimeMillis() + 1500000L).apply()
-                startRound((0..119).shuffled().take(5))
+                startRound((0..10003).shuffled().take(5))
             }
             2 -> {
                 render(1)
@@ -1624,6 +1825,7 @@ class MainActivity : Activity() {
 
     private fun geminiPage() {
         label("Gemini", 28)
+        if (Brain.key.isNotBlank()) button("Live conversation") { render(10) }
         if (Brain.key.isBlank()) {
             label(
                 tr(
@@ -1778,8 +1980,392 @@ class MainActivity : Activity() {
         }
         button("Clear conversation") { reset() }
         button("Disconnect") {
+            stopService(Intent(this, GeminiLive::class.java))
             Brain.session = Brain.Session()
             reset()
         }
+    }
+
+    private fun tools() {
+        label("All tools", 25)
+        button("Decision coach • Vidura") {
+            coach(
+                "Vidura",
+                "Compare my options using the same criteria, identify trade-offs and give one reversible step.",
+            )
+        }
+        button("Budget coach • Arthashastra") {
+            coach(
+                "Budget",
+                "Help me categorize and plan a household budget from the numbers I supply. Do not claim access to my accounts.",
+            )
+        }
+        button("Wellness • Sanjeevani") {
+            coach(
+                "Wellness",
+                "Offer general well-being information only. Do not diagnose or prescribe.",
+            )
+        }
+        button("Smart light • Yantra") {
+            AlertDialog.Builder(this)
+                .setTitle("Configured light")
+                .setItems(arrayOf("On", "Off")) { _, i -> reviewAction(Action.Lamp(i == 0)) }
+                .show()
+        }
+        body.addView(row(tile("Life Mode") { render(9) }, tile("Village") { render(6) }))
+        body.addView(
+            row(
+                tile(if (Brain.key.isBlank()) "Connect Gemini" else "Gemini Chat", true) {
+                    render(8)
+                },
+                tile(tr("Calculator", "లెక్కలు", "गणना")) {
+                    input("450 × 12  /  15% of 800") { s ->
+                        info(
+                            "Offline calculator",
+                            Calculator.solve(s)
+                                ?: "Use two numbers with +, − (hyphen), *, / or % of.",
+                        )
+                    }
+                },
+            )
+        )
+        body.addView(row(tile("Routines") { render(5) }, tile("Screen guide") { screenMenu() }))
+        label("QUICK ACTIONS", 12, muted)
+        body.addView(row(tile("Vision") { render(3) }, tile("Guardian") { guardian() }))
+        body.addView(
+            row(
+                tile(tr("Tasks", "పనులు", "कार्य")) { Advanced.unlock(this) },
+                tile("Focus • 25 min") { render(1) },
+            )
+        )
+        body.addView(
+            row(
+                tile(tr("Study", "చదువు", "अभ्यास")) { render(4) },
+                tile(tr("Expenses", "ఖర్చులు", "खर्च")) { Advanced.unlock(this, 84) },
+            )
+        )
+        body.addView(
+            row(tile("Sarkari Mitra") { scheme() }, tile("Chanakya Niti") { scheme(true) })
+        )
+        if (OnDevice.installed(this)) {
+            button("Offline translation") {
+                input("Target language and text") { s ->
+                    localJob { OnDevice.ask(this, "Translate as requested: " + s) }
+                }
+            }
+            button("Offline summary") {
+                input("Paste a short passage") { s ->
+                    localJob { OnDevice.ask(this, "Summarize this passage: " + s) }
+                }
+            }
+        }
+        if (OnDevice.installed(this))
+            button("Ask offline") {
+                input("Private question • no cloud") { q -> localJob { OnDevice.ask(this, q) } }
+            }
+        button("Actions • type a command") {
+            input("alarm 6:30 am / open maps / spent 450 on food") {
+                reviewAction(
+                    VoiceService.resolve(this, it)
+                        ?: Action.Help(
+                            "Try call +91… , whatsapp Hello, light on, timer 5 minutes or open YouTube."
+                        )
+                )
+            }
+        }
+    }
+
+    private fun tracked() =
+        prefs.all.keys.filter { it.startsWith("due") }.mapNotNull { it.drop(3).toIntOrNull() }
+
+    private fun forecast() {
+        input("Indian town • sent to Open-Meteo") { town ->
+            val d =
+                AlertDialog.Builder(this)
+                    .setTitle("Two-day forecast")
+                    .setMessage("Finding town…")
+                    .setPositiveButton("Close", null)
+                    .show()
+            Thread {
+                    val text =
+                        runCatching { ToolsV2.weather(town) }
+                            .getOrDefault(
+                                "Forecast unavailable. Try another spelling or check your connection."
+                            )
+                    runOnUiThread { if (d.isShowing && !isDestroyed) d.setMessage(text) }
+                }
+                .start()
+        }
+    }
+
+    private fun reportDay() {
+        val day = java.time.LocalDate.now()
+        val due = tracked().count { (reviewState(it)?.due ?: Long.MAX_VALUE) <= day.toEpochDay() }
+        val seven = (0L..6L).map { day.minusDays(it) }
+        val attempts = seven.sumOf { prefs.getInt("attempt$it", 0) }
+        val correct = seven.sumOf { prefs.getInt("correct$it", 0) }
+        info(
+            "Weekly report",
+            "Today • " +
+                prefs.getInt("correct$day", 0) +
+                " correct from " +
+                prefs.getInt("attempt$day", 0) +
+                "\nSeven days • $correct / $attempts correct\nActive days • " +
+                seven.count { prefs.getInt("attempt$it", 0) > 0 } +
+                " / 7\nReview due • $due\nPractice level • " +
+                (prefs.getInt("difficulty", 0) + 1),
+        )
+    }
+
+    private fun life() {
+        label(tr("Life Mode", "నా రోజు", "मेरा दिन"), 28)
+        val day = java.time.LocalDate.now()
+        val goal = prefs.getInt("dailyTarget", 10)
+        val count = prefs.getInt("attempt$day", 0)
+        label("$day   •   $count / $goal questions", 17, blue)
+        body.addView(
+            ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = goal
+                progress = count.coerceAtMost(goal)
+            }
+        )
+        body.addView(
+            row(
+                tile("Set target") {
+                    input("Questions per day • 1 to 200") { s ->
+                        val n = s.toIntOrNull()
+                        if (n != null && n in 1..200) {
+                            prefs.edit().putInt("dailyTarget", n).apply()
+                            render(9)
+                        } else toast("Choose 1–200")
+                    }
+                },
+                tile("Weekly report") { reportDay() },
+            )
+        )
+        body.addView(row(tile("Weather") { forecast() }, tile("Tasks") { render(1) }))
+        label("Daily routines", 21)
+        label(
+            "Android may delay reminders. Tap a reminder, then choose a step. Use Clock for exact wake-up alarms.",
+            14,
+            muted,
+        )
+        button("+ Build a daily routine") {
+            android.app
+                .TimePickerDialog(
+                    this,
+                    { _, h, m ->
+                        val slot = h * 60 + m
+                        val flags = BooleanArray(Life.actions.size) { it in Life.items(this, slot) }
+                        AlertDialog.Builder(this)
+                            .setTitle("Select steps for %02d:%02d".format(h, m))
+                            .setMultiChoiceItems(Life.actions.toTypedArray(), flags) { _, i, yes ->
+                                flags[i] = yes
+                            }
+                            .setPositiveButton("Save") { _, _ ->
+                                val items = flags.indices.filter { flags[it] }
+                                if (items.isNotEmpty()) {
+                                    getSharedPreferences("life", 0)
+                                        .edit()
+                                        .putString("$slot", items.joinToString(","))
+                                        .apply()
+                                    if (
+                                        Build.VERSION.SDK_INT >= 33 &&
+                                            checkSelfPermission(
+                                                Manifest.permission.POST_NOTIFICATIONS
+                                            ) != PackageManager.PERMISSION_GRANTED
+                                    )
+                                        requestPermissions(
+                                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                            73,
+                                        )
+                                    Life.schedule(this, slot)
+                                    render(9)
+                                } else toast("Choose at least one step")
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    },
+                    6,
+                    0,
+                    true,
+                )
+                .show()
+        }
+        for (slot in Life.slots(this)) {
+            val items = Life.items(this, slot)
+            val time = "%02d:%02d".format(slot / 60, slot % 60)
+            button(time + "   •   " + items.joinToString("  ›  ") { Life.actions[it] }) {
+                AlertDialog.Builder(this)
+                    .setTitle("Daily • $time")
+                    .setItems(items.map { Life.actions[it] }.toTypedArray()) { _, i ->
+                        when (items[i]) {
+                            0 -> forecast()
+                            1 -> render(1)
+                            2 -> startRound((0..10003).shuffled().take(10))
+                            3 -> render(1)
+                            4 -> Advanced.unlock(this, 84)
+                            5 -> reportDay()
+                            6 ->
+                                input("Task for tomorrow") { s ->
+                                    toast(
+                                        runCatching {
+                                                Brain.local(
+                                                    this,
+                                                    "add task " + day.plusDays(1) + " " + s,
+                                                ) ?: "Not saved"
+                                            }
+                                            .getOrDefault("Storage unavailable")
+                                    )
+                                }
+                            7 -> render(8)
+                        }
+                    }
+                    .setNegativeButton("Close", null)
+                    .setNeutralButton("Remove") { _, _ ->
+                        getSharedPreferences("life", 0).edit().remove("$slot").apply()
+                        Life.schedule(this, slot)
+                        render(9)
+                    }
+                    .show()
+            }
+        }
+        button("Wake-up alarm") {
+            input("Time • 5:00 am") {
+                reviewAction(Actions.parse("alarm " + it) ?: Action.Help("Enter a time"))
+            }
+        }
+        button("My goals & preferences") { Advanced.unlock(this, 92) }
+        button("Village • weather & schemes") { render(6) }
+        button("Add event or festival") {
+            input("Event title") { title ->
+                runCatching {
+                        startActivity(
+                            Intent(
+                                    Intent.ACTION_INSERT,
+                                    android.provider.CalendarContract.Events.CONTENT_URI,
+                                )
+                                .putExtra(android.provider.CalendarContract.Events.TITLE, title)
+                        )
+                    }
+                    .onFailure { toast("Calendar unavailable") }
+            }
+        }
+        button("Open calendar") {
+            runCatching {
+                    startActivity(
+                        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
+                    )
+                }
+                .onFailure { toast("Calendar app unavailable") }
+        }
+    }
+
+    private fun livePage() {
+        label("Gemini Live", 28)
+        val state = label(GeminiLive.status, 18, blue)
+        GeminiLive.observer = { state.text = it }
+        label(
+            "Use headphones. Your microphone streams to Google until you end the call or five minutes pass. A supported Live model and quota are required. Charges may apply.",
+            15,
+            muted,
+        )
+        button("End live session") { stopService(Intent(this, GeminiLive::class.java)) }
+        if (Brain.key.isBlank() || Brain.session.endpoint.isNotEmpty()) {
+            label(
+                "Live needs a direct Gemini session. Disconnect the private server first if enabled.",
+                15,
+                blue,
+            )
+            button("Connect Gemini") { render(8) }
+            return
+        }
+        button("Talk live") { requestLive(false) }
+        button("Talk + share screen") { requestLive(true) }
+        val voices = GeminiLive.voices
+        button("Voice • " + prefs.getString("liveVoice", "Kore")) {
+            AlertDialog.Builder(this)
+                .setTitle("Voice for next session")
+                .setItems(voices.toTypedArray()) { _, i ->
+                    prefs.edit().putString("liveVoice", voices[i]).apply()
+                    render(10)
+                }
+                .show()
+        }
+        val tones = arrayOf("warm", "calm", "encouraging", "professional", "strict mentor")
+        button("Tone • " + prefs.getString("tone", "warm")) {
+            AlertDialog.Builder(this)
+                .setTitle("Conversation style")
+                .setItems(tones) { _, i ->
+                    prefs.edit().putString("tone", tones[i]).apply()
+                    render(10)
+                }
+                .show()
+        }
+        button("Live model • " + prefs.getString("liveModel", "gemini-4-live")) {
+            input("Supported Gemini Live model ID") { s ->
+                if (s.matches(Regex("gemini-[a-zA-Z0-9.-]+"))) {
+                    prefs.edit().putString("liveModel", s).apply()
+                    render(10)
+                } else toast("Check the model ID")
+            }
+        }
+        button("Use standard voice instead") {
+            if (GeminiLive.status == "Idle") voice(true) else toast("End Live first.")
+        }
+    }
+
+    private fun requestLive(screen: Boolean) {
+        if (GeminiLive.status != "Idle") {
+            toast("End the current Live session first.")
+            return
+        }
+        if (VoiceService.phase !in listOf(VoicePhase.OFF, VoicePhase.ERROR)) {
+            toast("Stop the regular microphone on Home first.")
+            return
+        }
+        val needs = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) needs.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (needs.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
+            if (
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED &&
+                    Build.VERSION.SDK_INT >= 33 &&
+                    shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+            ) {
+                toast("Enable notifications for the End session control.")
+                return
+            }
+            requestPermissions(needs.toTypedArray(), if (screen) 72 else 71)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (screen) "Stream screen and mic?" else "Stream microphone?")
+            .setMessage(
+                (if (screen)
+                    "Frames from Android’s selected screen or app go to Google automatically, up to once every 1.5 seconds. Avoid private information. "
+                else "") +
+                    "Audio streams even when minimized. End from the notification or Live page. Use only with everyone’s permission."
+            )
+            .setPositiveButton("Start") { _, _ ->
+                if (screen)
+                    startActivityForResult(
+                        (getSystemService(MEDIA_PROJECTION_SERVICE)
+                                as android.media.projection.MediaProjectionManager)
+                            .createScreenCaptureIntent(),
+                        93,
+                    )
+                else beginLive(null)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun beginLive(data: Intent?) {
+        if (Brain.key.isBlank() || Brain.session.endpoint.isNotBlank()) return
+        val i = Intent(this, GeminiLive::class.java)
+        if (data != null) i.putExtra("grant", data)
+        runCatching { startForegroundService(i) }
+            .onFailure { toast("Cannot start Live. Check permissions.") }
     }
 }

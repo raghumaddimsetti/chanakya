@@ -33,7 +33,7 @@ data class Question(
 
 object Practice {
     fun question(id: Int): Question {
-        require(id in 0..119)
+        require(id in 0..10003)
         val n = id / 4
         val a = n + 3
         val b = n % 7 + 2

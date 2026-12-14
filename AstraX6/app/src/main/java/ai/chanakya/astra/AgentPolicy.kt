@@ -13,6 +13,12 @@ object AgentPolicy {
                 "Sarkari Mitra: explain eligibility cautiously and direct to official sources."
             listOf("study", "exam", "upsc", "learn").any { t.contains(it) } ->
                 "Tutor: teach step by step and check understanding."
+            listOf("budget", "spending", "ఖర్చు").any { t.contains(it) } ->
+                "Arthashastra: categorize supplied expenses. Never invent balances."
+            listOf("wellness", "well-being", "ఆరోగ్యం").any { t.contains(it) } ->
+                "Sanjeevani: general wellness information, no diagnosis or prescriptions."
+            listOf("trade-offs", "decision", "నిర్ణయం").any { t.contains(it) } ->
+                "Vidura: explain uncertainty and give reversible options."
             else -> "General assistant: answer concisely and distinguish facts from uncertainty."
         }
     }
