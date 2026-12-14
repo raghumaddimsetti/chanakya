@@ -1,4 +1,6 @@
-# Chanakya Astra X 0.7 • Android prototype
+# Chanakya Astra X 0.8 • Android prototype
+
+Home → Study starts offline five-question aptitude rounds with explanations. Missed IDs persist in the encrypted vault until answered correctly. The active round resets on activity recreation. Home → Expenses requires device credentials. Record today’s INR expenses locally, view totals by month and category, or tap an entry to confirm deletion. Limit 2,000 entries. No bank connection or voice expense logging.
 
 Open the AstraX6 directory in Android Studio. Use SDK 35, JDK 17 and Gradle 8.9. No wrapper or APK is bundled.
 

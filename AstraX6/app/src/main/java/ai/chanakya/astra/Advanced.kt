@@ -10,7 +10,7 @@ import android.widget.Toast
 import java.io.ByteArrayOutputStream
 
 object Advanced {
-    fun unlock(a: Activity) {
+    fun unlock(a: Activity, request: Int = 81) {
         val km = a.getSystemService(KeyguardManager::class.java)
         if (km == null || !km.isDeviceSecure) {
             Toast.makeText(a, "Set a secure device lock first", Toast.LENGTH_LONG).show()
@@ -21,7 +21,7 @@ object Advanced {
                 "Chanakya private memory",
                 "Confirm your device credential",
             ),
-            81,
+            request,
         )
     }
 

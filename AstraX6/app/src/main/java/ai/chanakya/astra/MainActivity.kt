@@ -54,6 +54,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         privateDialog?.dismiss()
+        expenses.close()
         VoiceService.observer = null
         super.onStop()
     }
@@ -161,6 +162,7 @@ class MainActivity : Activity() {
             1 -> today()
             2 -> settings()
             3 -> vision()
+            4 -> study()
         }
     }
 
@@ -200,6 +202,12 @@ class MainActivity : Activity() {
             row(
                 tile(tr("Tasks", "పనులు", "कार्य")) { Advanced.unlock(this) },
                 tile("Focus • 25 min") { render(1) },
+            )
+        )
+        body.addView(
+            row(
+                tile(tr("Study", "చదువు", "अभ्यास")) { render(4) },
+                tile(tr("Expenses", "ఖర్చులు", "खर्च")) { Advanced.unlock(this, 84) },
             )
         )
         button("Sarkari Mitra") { scheme() }
@@ -585,6 +593,7 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         if (requestCode == 81) workspace()
+        if (requestCode == 84) expenses.open()
         if (requestCode in 82..83 && data != null) {
             val lang = getSharedPreferences("settings", 0).getString("language", "en-IN") ?: "en-IN"
             Thread {
@@ -612,5 +621,93 @@ class MainActivity : Activity() {
                 }
                 .start()
         }
+    }
+
+    private val expenses by lazy { Expenses(this) }
+    private var queue = listOf<Int>()
+    private var cursor = 0
+    private var score = 0
+    private var picked: Int? = null
+    private var missed = setOf<Int>()
+
+    private fun study() {
+        label("GURU   /   CSAT", 14, blue)
+        label(tr("Aptitude practice", "ఆప్టిట్యూడ్ అభ్యాసం", "योग्यता अभ्यास"), 26)
+        if (queue.isEmpty() || cursor >= queue.size) {
+            if (queue.isNotEmpty()) label("Score   $score / ${queue.size}", 24, blue)
+            try {
+                missed =
+                    Vault.get(this, "revision")
+                        ?.split(",")
+                        ?.mapNotNull { it.toIntOrNull() }
+                        ?.filter { it in 0..119 }
+                        ?.toSet()
+                        .orEmpty()
+            } catch (e: Exception) {
+                label("Revision history unavailable.")
+                return
+            }
+            label(
+                "Percentages, ratios, averages and speed. Original practice questions in English. Works offline.",
+                16,
+                muted,
+            )
+            button("Start 5 questions") { startRound((0..119).shuffled().take(5)) }
+            label("Revision queue  •  ${missed.size}", 19, blue)
+            if (missed.isNotEmpty())
+                button("Retry missed questions") { startRound(missed.shuffled().take(5)) }
+            else label("Missed questions appear here until you answer them correctly.", 15, muted)
+            button("25-minute focus timer") { render(1) }
+            return
+        }
+        val id = queue[cursor]
+        val q = Practice.question(id)
+        label("Question ${cursor+1} of ${queue.size}   •   $score correct", 15, blue)
+        label(q.text, 22)
+        for (choice in q.choices) {
+            if (picked == null)
+                button(choice.toString()) {
+                    if (picked != null) return@button
+                    val correct = choice == q.answer
+                    val next = Practice.revise(missed, id, correct)
+                    try {
+                        Vault.put(this, "revision", next.joinToString(","))
+                    } catch (e: Exception) {
+                        toast("Could not save progress. Try again.")
+                        return@button
+                    }
+                    missed = next
+                    picked = choice
+                    if (correct) score++
+                    render(4)
+                }
+            else
+                label(
+                    when (choice) {
+                        q.answer -> "✓  $choice   Correct answer"
+                        picked -> "×  $choice   Your answer"
+                        else -> choice.toString()
+                    },
+                    17,
+                    if (choice == q.answer) blue else muted,
+                )
+        }
+        if (picked != null) {
+            label(q.explanation, 18)
+            button(if (cursor + 1 == queue.size) "View score" else "Next question") {
+                cursor++
+                picked = null
+                render(4)
+            }
+        }
+        button("End practice") { startRound(emptyList()) }
+    }
+
+    private fun startRound(ids: List<Int>) {
+        queue = ids
+        cursor = 0
+        score = 0
+        picked = null
+        render(4)
     }
 }
