@@ -26,7 +26,7 @@ http.createServer(async (req, res) => {
   const vision = req.url === '/vision';
   const guard = req.url === '/analyze';
   if (req.method !== 'POST' || (!vision && !guard && req.url !== '/reply')) return reply(404);
-  if (!key) return reply(503);
+  if (!key) return reply(503,{error:{message:'GEMINI_API_KEY is missing on the relay.'}});
   if (!remaining) return reply(429);
   try {
     const chunks = [];
@@ -60,7 +60,11 @@ http.createServer(async (req, res) => {
       signal:AbortSignal.timeout(12000),
       body:JSON.stringify({system_instruction:{parts:[{text:instruction}]},contents:[{role:'user',parts}],generationConfig})
     });
-    if (!result.ok) return reply(502);
+    if (!result.ok) {
+      const failure = await result.json().catch(() => ({}));
+      const detail = String(failure.error?.message || result.statusText).replaceAll(key,'[redacted]').slice(0,600);
+      return reply(result.status,{error:{message:detail}});
+    }
     const candidate = (await result.json()).candidates?.[0];
     const text = candidate?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join('').trim();
     if (!text || candidate.finishReason !== 'STOP') return reply(502);
@@ -70,5 +74,5 @@ http.createServer(async (req, res) => {
       return verdict ? reply(200,verdict) : reply(502);
     }
     reply(200,{text});
-  } catch { reply(502); }
+  } catch (error) { reply(502,{error:{message:String(error?.message || 'Gemini request failed').replaceAll(key,'[redacted]').slice(0,600)}}); }
 }).listen(Number(process.env.PORT || 8080),process.env.HOST || '127.0.0.1');

@@ -22,6 +22,28 @@ import javax.net.ssl.HttpsURLConnection
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private var alexaSwitch:Switch? = null
+    private var syncingAlexa=false
+    private val wakeSettings by lazy { getSharedPreferences("alexa",MODE_PRIVATE) }
+    private val wakeChanges=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,_ -> syncAlexa() }
+    private fun syncAlexa() {
+        syncingAlexa=true
+        alexaSwitch?.isChecked=`in`.chanakya.assistance.wake.ChanakyaWakeService.instance!=null && wakeSettings.getBoolean("enabled",false)
+        syncingAlexa=false
+        wakeSettings.getString("error","")?.takeIf { it.isNotBlank() && ::status.isInitialized }?.let { status.text=it }
+    }
+    private fun startAlexa() {
+        if(Build.VERSION.SDK_INT<31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            Toast.makeText(this,"Alexa Mode needs Android 12+ and an installed on-device Telugu recognizer.",Toast.LENGTH_LONG).show();syncAlexa();return
+        }
+        val needed=mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if(Build.VERSION.SDK_INT>=33) needed+=Manifest.permission.POST_NOTIFICATIONS
+        val missing=needed.filterNot(::permitted)
+        if(missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(),61);return }
+        cancelVoice()
+        runCatching { startForegroundService(Intent(this,`in`.chanakya.assistance.wake.ChanakyaWakeService::class.java)) }.onFailure { status.text=it.message;syncAlexa() }
+    }
+
     private val prefs by lazy { getSharedPreferences("guardian", MODE_PRIVATE) }
     private val roles = listOf("🛡  Crisis & Scam Shield", "🌾  Farmer Mode", "◉  Blind/Vision Mode", "✎  Student Mode", "▣  Business Mode")
     private val tabs = listOf("Talk", "Scam Guard", "Vision Eye", "Build & Life")
@@ -67,6 +89,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         active = true
+        wakeSettings.registerOnSharedPreferenceChangeListener(wakeChanges)
+        syncAlexa()
+        if (home && `in`.chanakya.assistance.wake.WakeApp.pendingCrisis!=null) {
+            `in`.chanakya.assistance.wake.WakeApp.pendingCrisis=null
+            crisis()
+        }
         sensorState()
         if (initialized) greet()
     }
@@ -104,6 +132,7 @@ class MainActivity : Activity() {
         pendingSms = null
     }
     override fun onPause() {
+        wakeSettings.unregisterOnSharedPreferenceChangeListener(wakeChanges)
         active = false
         cancelVoice()
         cancelSms()
@@ -157,6 +186,16 @@ class MainActivity : Activity() {
             }) }
             return
         }
+        alexaSwitch=Switch(this).apply {
+            text="Alexa Mode (చాణక్య అని పిలవగానే పలుకుతుంది)"; textSize=20f;minHeight=dp(64)
+            contentDescription=text; panel.addView(this)
+            setOnCheckedChangeListener { _,enabled ->
+                if(!syncingAlexa) {
+                    if(enabled) startAlexa() else stopService(Intent(this@MainActivity,`in`.chanakya.assistance.wake.ChanakyaWakeService::class.java))
+                }
+            }
+        }
+        syncAlexa()
         panel.addView(label(roles[prefs.getInt("role",0)],18))
         panel.addView(label(tabs[tab],28))
         status = label("",20).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
@@ -225,6 +264,7 @@ class MainActivity : Activity() {
     }
     private fun permitted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
     private fun listen() {
+        `in`.chanakya.assistance.wake.ChanakyaWakeService.instance?.let { it.manualWake();return }
         if (!active || !home || tab != 0 || thinking || recognizer != null || waitingPermission || alert?.isShowing == true) return
         if (!permitted(Manifest.permission.RECORD_AUDIO)) {
             waitingPermission = true
@@ -262,6 +302,11 @@ class MainActivity : Activity() {
     }
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
+        if(code==61) {
+            if(results.isNotEmpty() && results.all { it==PackageManager.PERMISSION_GRANTED }) panel.post { if(active) startAlexa() }
+            else { syncAlexa();status.text="Alexa Mode requires microphone and visible notifications." }
+            return
+        }
         if (code == 11) {
             waitingPermission = false
             if (permitted(Manifest.permission.RECORD_AUDIO)) panel.post { listen() }
@@ -294,29 +339,22 @@ class MainActivity : Activity() {
             startActivity(Intent(this, `in`.chanakya.assistance.vision.VisionActivity::class.java).putExtra("capture",visionMode.name))
             return
         }
-        if (BuildConfig.API_URL.isBlank() || network?.activeNetwork == null) { fallback(); return }
-        thinking = true
-        status.text = "ఒక్క క్షణం…"
+        thinking=true
+        status.text="ఒక్క క్షణం…"
         worker.execute {
-            val reply = runCatching { requestReply(words) }.getOrNull()
+            val response=runCatching { `in`.chanakya.assistance.wake.Brain.reply(this,words) }
             runOnUiThread {
-                if (active && generation == token) {
-                    thinking = false
-                    if (reply.isNullOrBlank()) fallback() else { status.text = reply; speak(reply) }
+                if(active && token==generation) {
+                    thinking=false
+                    response.onSuccess { reply ->
+                        status.text=reply
+                        if(`in`.chanakya.assistance.wake.route(words)==`in`.chanakya.assistance.wake.Route.CALM)
+                            startActivity(Intent(this,`in`.chanakya.assistance.wake.WakeScreen::class.java).putExtra("route","CALM").putExtra("reply",reply))
+                        else speak(reply)
+                    }.onFailure { failure -> fallback(); status.text="Gemini: "+(failure.message ?: failure.javaClass.simpleName) }
                 }
             }
         }
-    }
-    private fun requestReply(words: String): String {
-        val c = URL(BuildConfig.API_URL).openConnection() as HttpsURLConnection
-        try {
-            c.instanceFollowRedirects = false
-            c.requestMethod = "POST"; c.connectTimeout = 4000; c.readTimeout = 15000
-            c.doOutput = true; c.setRequestProperty("Content-Type","application/json")
-            c.outputStream.use { it.write(JSONObject().put("text",words.take(2000)).toString().toByteArray()) }
-            require(c.responseCode == 200)
-            return c.inputStream.bufferedReader().use { JSONObject(it.readText()).getString("text") }
-        } finally { c.disconnect() }
     }
     private fun crisis() {
         val contact = prefs.getString("contact",null)

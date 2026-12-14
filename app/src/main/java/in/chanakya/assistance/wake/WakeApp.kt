@@ -1,0 +1,35 @@
+package `in`.chanakya.assistance.wake
+
+import android.app.*
+import android.os.Bundle
+import `in`.chanakya.assistance.MainActivity
+
+class WakeApp:Application(),Application.ActivityLifecycleCallbacks {
+    companion object {
+        var visible:Activity?=null
+            private set
+        var pendingCrisis:String?=null
+    }
+    override fun onCreate(){super.onCreate();registerActivityLifecycleCallbacks(this)}
+    override fun onActivityResumed(activity:Activity){ visible=activity; ChanakyaWakeService.instance?.hostChanged(activity !is MainActivity && activity !is WakeScreen) }
+    override fun onActivityPaused(activity:Activity){ if(visible===activity) visible=null }
+    override fun onActivityStopped(activity:Activity){ if(visible==null) ChanakyaWakeService.instance?.hostChanged(false) }
+    override fun onActivityCreated(activity:Activity,state:Bundle?) {}
+    override fun onActivitySaveInstanceState(activity:Activity,state:Bundle) {}
+    override fun onActivityStarted(activity:Activity) {}
+    override fun onActivityDestroyed(activity:Activity) {}
+}
+enum class Route { TALK, CALM, SCAM, RECORD, VISION, CROP, CRISIS }
+fun route(words:String):Route {
+    val s=words.lowercase()
+    fun matches(vararg patterns:String)=patterns.any { s.contains(it) }
+    return when {
+        matches("kill myself","suicide","self harm","end my life","ఆత్మహత్య","చనిపోవా","చచ్చిపోవా","chanipovali","chachipovali")->Route.CRISIS
+        matches("record che","recording che","రికార్డ్","రికార్డు","రికార్డ్ చెయ్")->Route.RECORD
+        matches("digital arrest","scam","fraud","suspicious call","otp","ఓటీపీ","ఓటిపి","స్కామ్","మోసం","mosam","అనుమానాస్పద")->Route.SCAM
+        matches("panta","crop","farm","వ్యవసాయ","పంట","రైతు")->Route.CROP
+        matches("vision","na mundu","naa mundu","నా ముందు","కెమెరా","camera")->Route.VISION
+        matches("angry","hurt","cry","betray","panic","kopam","badha","baadha","edupu","కోపం","బాధ","ఏడుపు","ఏడుస్తు","భయం","దిగులు")->Route.CALM
+        else->Route.TALK
+    }
+}

@@ -17,10 +17,15 @@ android {
         val endpoint = providers.environmentVariable("CHANAKYA_API_URL").orElse("").get()
         require(endpoint.isEmpty() || (URI(endpoint).scheme == "https" && !endpoint.contains('"') && !endpoint.contains('\\'))) { "Expected an HTTPS endpoint" }
         buildConfigField("String", "API_URL", "\"" + endpoint + "\"")
+        // Shared APKs carry an empty key. Private developer builds may opt in explicitly.
+        val personalBuildKey = providers.environmentVariable("CHANAKYA_EMBED_PRIVATE_KEY").orElse("false").get() == "true"
+        val geminiKey = if (personalBuildKey) providers.environmentVariable("GEMINI_API_KEY").orElse("").get() else ""
+        require(geminiKey.matches(Regex("[A-Za-z0-9_-]*")))
+        buildConfigField("String", "GEMINI_API_KEY", "\"" + geminiKey + "\"")
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
     }
 }
 

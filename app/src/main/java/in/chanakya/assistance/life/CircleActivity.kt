@@ -63,6 +63,30 @@ class CircleActivity:LifePage() {
         button("Delete All My Data • erase now") {
             if(!getSystemService(ActivityManager::class.java).clearApplicationUserData()) result.text="Android could not clear the data. Use App info → Storage → Clear data."
         }
+        button("Wake screen on “Chanakya” • configure") {
+            val p=getSharedPreferences("alexa",0)
+            android.app.AlertDialog.Builder(this).setTitle("Show voice controls on the lock screen?")
+                .setMessage("Android may require full-screen notification access. Personal text stays hidden until unlock.")
+                .setNegativeButton("Disable") { _,_ -> p.edit().putBoolean("screenWake",false).apply() }
+                .setPositiveButton("Enable") { _,_ ->
+                    p.edit().putBoolean("screenWake",true).apply()
+                    if(android.os.Build.VERSION.SDK_INT>=34 && !getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent())
+                        runCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,android.net.Uri.parse("package:"+packageName))) }
+                            .onFailure { result.text="Full-screen controls unavailable. Use the voice notification." }
+                }.show()
+        }
+        heading("Gemini API key • personal device")
+        note("Spoken requests use your saved key with Gemini 2.5 Flash. Save an empty field to remove the key and use the configured relay.")
+        val apiKey=field("Gemini API key").apply {
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            isSaveEnabled=false
+            importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        button("Save or remove key") {
+            runCatching { `in`.chanakya.assistance.wake.Brain.save(this,apiKey.text.toString()) }
+                .onSuccess { apiKey.text.clear(); result.text="Gemini settings saved." }
+                .onFailure { result.text=it.message }
+        }
         output()
     }
     private fun enable() { prefs.edit().putBoolean("raksha",true).apply(); refresh() }

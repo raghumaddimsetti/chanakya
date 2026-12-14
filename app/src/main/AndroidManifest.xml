@@ -16,13 +16,18 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <queries>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
-    <application android:label="Chanakya AI Assistance" android:allowBackup="false"
+    <application android:name=".wake.WakeApp" android:label="Chanakya AI Assistance" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false">
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui"/>
+        <service android:name=".wake.ChanakyaWakeService" android:exported="false" android:foregroundServiceType="microphone"/>
+        <activity android:name=".wake.WakeScreen" android:launchMode="singleTop" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".life.LifeActivity" android:exported="false"/>
         <activity android:name=".life.CircleActivity" android:exported="false"/>
         <activity android:name=".life.RecorderActivity" android:exported="false"/>
