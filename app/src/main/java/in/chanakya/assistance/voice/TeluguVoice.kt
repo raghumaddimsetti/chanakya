@@ -17,6 +17,20 @@ object TeluguVoice {
 
     fun configureSpeech(engine: TextToSpeech): Boolean {
         if (engine.setLanguage(Locale.forLanguageTag(LANGUAGE)) < 0) return false
-        return engine.setSpeechRate(0.88f) == TextToSpeech.SUCCESS
+        select(engine,false)
+        engine.setPitch(1.12f)
+        return engine.setSpeechRate(0.96f) == TextToSpeech.SUCCESS
     }
+
+    fun select(engine:TextToSpeech, localOnly:Boolean):Boolean = runCatching {
+        val voices=engine.voices.orEmpty().filter {
+            it.locale.language=="te" && (!localOnly || !it.isNetworkConnectionRequired) &&
+                "notInstalled" !in it.features.orEmpty()
+        }
+        voices.sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }
+            .thenByDescending { it.name.contains("female",true) || it.name.contains("neural",true) }
+            .thenByDescending { it.isNetworkConnectionRequired }
+            .thenBy { it.latency }).any { engine.setVoice(it)==TextToSpeech.SUCCESS }
+    }.getOrDefault(false)
+
 }

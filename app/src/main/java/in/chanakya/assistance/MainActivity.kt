@@ -53,6 +53,8 @@ class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
+    private var speechTurn:SpeechTurn?=null
+    private var moodAction:Button?=null
     private var ready = false
     private var initialized = false
     private var player: MediaPlayer? = null
@@ -76,6 +78,11 @@ class MainActivity : Activity() {
         tts = TextToSpeech(this) { result ->
             if (!isDestroyed) {
                 initialized = true
+                tts?.setOnUtteranceProgressListener(object:android.speech.tts.UtteranceProgressListener(){
+                    override fun onStart(id:String?) {}
+                    override fun onDone(id:String?) { handler.post { speechTurn?.complete(id,true) } }
+                    override fun onError(id:String?) { handler.post { speechTurn?.complete(id,false) } }
+                })
                 ready = result == TextToSpeech.SUCCESS && tts?.let(TeluguVoice::configureSpeech) == true
                 greet()
             }
@@ -111,6 +118,8 @@ class MainActivity : Activity() {
         }
     }
     private fun stopAudio() {
+        speechTurn?.cancel()
+        speechTurn=null
         player?.release()
         player = null
         tts?.stop()
@@ -187,12 +196,22 @@ class MainActivity : Activity() {
             }) }
             return
         }
+        panel.addView(Switch(this).apply {
+            text="Hands-Free Continuous Conversation • మళ్లీ వినండి"
+            textSize=18f
+            minHeight=dp(60)
+            isChecked=wakeSettings.getBoolean("continuous",false)
+            setOnCheckedChangeListener { _,on ->
+                wakeSettings.edit().putBoolean("continuous",on).apply()
+                if(!on && recognizer!=null) { cancelVoice(); status.text="Listening stopped" }
+            }
+        })
         alexaSwitch=Switch(this).apply {
             text="Alexa Mode (చాణక్య అని పిలవగానే పలుకుతుంది)"; textSize=20f;minHeight=dp(64)
             contentDescription=text; panel.addView(this)
             setOnCheckedChangeListener { _,enabled ->
                 if(!syncingAlexa) {
-                    if(enabled) startAlexa() else stopService(Intent(this@MainActivity,`in`.chanakya.assistance.wake.ChanakyaWakeService::class.java))
+                    if(enabled) { cancelVoice(); startAlexa() } else stopService(Intent(this@MainActivity,`in`.chanakya.assistance.wake.ChanakyaWakeService::class.java))
                 }
             }
         }
@@ -235,6 +254,7 @@ class MainActivity : Activity() {
             }
         }
         panel.addView(status)
+        moodAction=null
         val nav = LinearLayout(this)
         tabs.forEachIndexed { index, name ->
             nav.addView(button(name) {
@@ -307,7 +327,7 @@ class MainActivity : Activity() {
                     if (token != generation || recognizer !== session) return
                     recognizer = null; session.destroy()
                     val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
-                    if (words.isNullOrEmpty()) fallback() else respond(words,token)
+                    if (words.isNullOrEmpty()) fallback() else respond(words,token,true)
                 }
             })
             status.text = "వింటున్నాను…"
@@ -335,7 +355,7 @@ class MainActivity : Activity() {
         if (id != 0) player = MediaPlayer.create(this,id)?.apply { start() }
         if (player == null) speak(text)
     }
-    private fun respond(words: String, token: Int) {
+    private fun respond(words: String, token: Int, spoken:Boolean=false) {
         val lower = words.lowercase()
         if (listOf("suicide","kill myself","end my life","self harm","చనిపోవా","చచ్చిపోవా","ఆత్మహత్య","చావాలని","chanipovali","chachipovali").any(lower::contains)) {
             crisis(); return
@@ -356,29 +376,65 @@ class MainActivity : Activity() {
         }
         thinking=true
         status.text="ఒక్క క్షణం…"
+        moodAction?.let { panel.removeView(it) }
+        panel.setBackgroundColor(Color.rgb(13,26,38))
+        var received=false
+        var successful=false
+        val turn=SpeechTurn(tts?.takeIf { ready }) { ok ->
+            if(active && generation==token) {
+                thinking=false
+                if(ok && successful && spoken && wakeSettings.getBoolean("continuous",false)
+                    && ChanakyaWakeService.instance==null && hasWindowFocus()) listen()
+            }
+        }
+        speechTurn=turn
         worker.execute {
-            val response=runCatching { `in`.chanakya.assistance.wake.Brain.reply(this,words) }
-            runOnUiThread {
-                if(active && token==generation) {
-                    thinking=false
-                    response.onSuccess { reply ->
-                        status.text=reply.text
-                        if(reply.route==Route.CALM || reply.route==Route.SCAM) showMood(reply.route,reply.text)
-                        else { tts?.toneFor(Route.TALK); speak(reply.text) }
-                    }.onFailure { failure ->
-                        if(situation==Route.CALM) showMood(Route.CALM,"మీ బాధ అర్థమవుతోంది. కాసేపు నెమ్మదిగా ఊపిరి తీసుకోండి.")
-                        else fallback()
-                        status.text="Gemini: "+(failure.message ?: failure.javaClass.simpleName)
+            val response=runCatching { Brain.reply(this,words) { part ->
+                runOnUiThread {
+                    if(active && generation==token) {
+                        if(!received) {
+                            received=true
+                            status.text=""
+                            pulse(part.route)
+                            val scam=part.route==Route.SCAM
+                            if(scam || part.route==Route.CALM) {
+                                panel.setBackgroundColor(if(scam) Color.rgb(130,16,26) else Color.rgb(0,80,77))
+                                moodAction=button(if(scam) "Cyber Crime • 1930" else "Call trusted contact") {
+                                    val number=if(scam) "1930" else prefs.getString("contact",null)
+                                    if(number.isNullOrBlank()) contactDialog()
+                                    else runCatching { startActivity(Intent(Intent.ACTION_DIAL,android.net.Uri.parse("tel:"+number))) }
+                                }
+                                panel.addView(moodAction,panel.indexOfChild(status))
+                            }
+                        }
+                        status.append(part.text+" ")
+                        turn.add(part)
                     }
+                }
+            } }
+            runOnUiThread {
+                if(active && generation==token) {
+                    successful=response.isSuccess
+                    response.exceptionOrNull()?.let { failure ->
+                        if(!received) {
+                            if(situation==Route.CALM) showMood(Route.CALM,"మీ బాధ అర్థమవుతోంది. కాసేపు నెమ్మదిగా ఊపిరి తీసుకోండి.")
+                            else fallback()
+                            thinking=false
+                        }
+                        status.append("\nGemini: "+(failure.message ?: failure.javaClass.simpleName))
+                    }
+                    turn.end()
                 }
             }
         }
     }
     private fun showMood(mood:Route,text:String,question:String?=null) {
+        pulse(mood)
         startActivity(Intent(this,WakeScreen::class.java).putExtra("route",mood.name)
             .putExtra("reply",text).putExtra("question",question))
     }
     private fun crisis() {
+        pulse(Route.CRISIS)
         tts?.toneFor(Route.CRISIS)
         val contact = prefs.getString("contact",null)
         val enabled = contact != null && permitted(Manifest.permission.SEND_SMS)

@@ -33,6 +33,7 @@ class ChanakyaWakeService:Service() {
     private val h=Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences(PREF,0) }
     private val notices by lazy { getSystemService(NotificationManager::class.java) }
+    private var turn:SpeechTurn?=null
     private var tts:TextToSpeech?=null
     private var speechReady=false
     private var tone:ToneGenerator?=null
@@ -61,8 +62,8 @@ class ChanakyaWakeService:Service() {
                 speechReady=code==TextToSpeech.SUCCESS && tts?.let(TeluguVoice::configureSpeech)==true
                 tts?.setOnUtteranceProgressListener(object:UtteranceProgressListener(){
                     override fun onStart(id:String?) {}
-                    override fun onDone(id:String?) { h.post { finishSpeech(id) } }
-                    override fun onError(id:String?) { h.post { finishSpeech(id) } }
+                    override fun onDone(id:String?) { h.post { turn?.complete(id,true); finishSpeech(id) } }
+                    override fun onError(id:String?) { h.post { turn?.complete(id,false); finishSpeech(id) } }
                 })
             }
         }
@@ -195,7 +196,7 @@ class ChanakyaWakeService:Service() {
         }
     }
     private fun answer(words:String) {
-        drop(); state=State.REPLY; transcript=words; destination=route(words); sequence++
+        drop(); complete=false; state=State.REPLY; transcript=words; destination=route(words); sequence++
         message=when(destination) {
             Route.SCAM->"జాగ్రత్త! ఎవరికీ ఓటీపీ లేదా డబ్బు పంపకండి. సహాయం కోసం 1930."
             Route.CRISIS->"మీరు ఒంటరిగా లేరు. సహాయం కోసం మీకు నమ్మకమైన వ్యక్తితో మాట్లాడండి."
@@ -215,17 +216,49 @@ class ChanakyaWakeService:Service() {
         val token=epoch
         fun ask() {
             if(token!=epoch || closing) return
+            var received=false
+            var success=false
+            val speech=SpeechTurn(tts?.takeIf { speechReady }) { ok ->
+                if(token==epoch && !closing) {
+                    complete=true
+                    (WakeApp.visible as? WakeScreen)?.dispatch()
+                    if(ok && success && destination in listOf(Route.TALK,Route.CALM)
+                        && prefs.getBoolean("continuous",false) && WakeApp.visible is WakeScreen
+                        && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) restart(true,100)
+                    else idle()
+                }
+            }
+            turn=speech
             worker.execute {
-                val result=runCatching { Brain.reply(this,words) }
+                val result=runCatching { Brain.reply(this,words) { part ->
+                    h.post {
+                        if(token==epoch && !closing) {
+                            if(!received) {
+                                received=true
+                                destination=part.route
+                                message=""
+                                if(!critical) pulse(destination)
+                            }
+                            message+=part.text+" "
+                            surface()
+                            speech.add(part)
+                        }
+                    }
+                } }
                 h.post {
                     if(token==epoch && !closing) {
-                        result.getOrNull()?.let { destination=it.route }
-                        message=result.map { it.text }.getOrElse { "Gemini: "+(it.message ?: it.javaClass.simpleName) }
-                        surface(); say(if(result.isSuccess) message else "జెమిని సమాధానం అందుబాటులో లేదు.") { complete=true; (WakeApp.visible as? WakeScreen)?.dispatch(); idle() }
+                        success=result.isSuccess
+                        result.exceptionOrNull()?.let {
+                            message+="\nGemini: "+(it.message ?: it.javaClass.simpleName)
+                            surface()
+                            if(!received) speech.add(Brain.Answer("జెమిని సమాధానం అందుబాటులో లేదు.",destination))
+                        }
+                        speech.end()
                     }
                 }
             }
         }
+        if(critical) pulse(destination)
         surface()
         if(destination==Route.CRISIS && WakeApp.visible is WakeScreen) {
             (WakeApp.visible as WakeScreen).dispatch()
@@ -243,7 +276,7 @@ class ChanakyaWakeService:Service() {
         if(id!=speechId || closing) return
         h.removeCallbacks(speechTimeout); val next=afterSpeech; afterSpeech=null; next?.invoke()
     }
-    private fun cancelSpeech() { afterSpeech=null; speechId=""; h.removeCallbacks(speechTimeout); tts?.stop() }
+    private fun cancelSpeech() { turn?.cancel(); turn=null; afterSpeech=null; speechId=""; h.removeCallbacks(speechTimeout); tts?.stop() }
     private fun releaseLock() { wakeLock?.let { if(it.isHeld) it.release() }; wakeLock=null }
     override fun onDestroy() {
         closing=true; drop(); h.removeCallbacksAndMessages(null); cancelSpeech(); releaseLock()

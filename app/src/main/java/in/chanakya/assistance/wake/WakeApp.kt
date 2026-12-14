@@ -36,9 +36,9 @@ fun route(words:String):Route {
 
 fun android.speech.tts.TextToSpeech.toneFor(route:Route) {
     val (rate,pitch)=when(route) {
-        Route.CALM,Route.CRISIS -> 0.80f to 0.92f
-        Route.SCAM -> 0.95f to 1.05f
-        else -> 0.90f to 1.0f
+        Route.CALM,Route.CRISIS -> 0.86f to 1.04f
+        Route.SCAM -> 1.02f to 1.08f
+        else -> 0.96f to 1.12f
     }
     setSpeechRate(rate)
     setPitch(pitch)

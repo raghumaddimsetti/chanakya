@@ -47,14 +47,15 @@ object Brain {
 - If ANGRY/IMPULSIVE: Speak ultra-calmly, validate their anger without judging, stop them from sending angry messages/calls, and guide them to breathe.
 - If HEARTBROKEN/SAD (love/family betrayal): Speak with deep warmth and affection like a caring mother/brother, remind them of their self-worth, and encourage calling a loved one.
 - If SCARED/SCAMMED (police call, OTP, loan app): Speak firmly and protectively, warn them clearly not to pay/share OTP, and guide them to press 1930.
-- If FARMER/STUDENT/BUSINESS: Speak practically, respectfully, and helpfully with clear actionable steps."""
-    private const val config="""{"responseMimeType": "application/json", "responseSchema": {"type": "OBJECT", "properties": {"mood": {"type": "STRING", "enum": ["ANGRY", "SAD", "SCAM", "DANGER", "NORMAL", "HAPPY"]}, "text": {"type": "STRING", "description": "Only the spoken Telugu reply"}}, "required": ["mood", "text"]}}"""
+- If FARMER/STUDENT/BUSINESS: Speak practically, respectfully, and helpfully with clear actionable steps.
+Read subtle Telugu and Tenglish in context, including negation. Mirror loneliness, heartbreak or fear with gentle reassurance (SAD), anger with a pause (ANGRY), excitement with shared joy (HAPPY), confusion with one simple next step (NORMAL). Never assume a diagnosis. Use natural phrases only when fitting, like అయ్యో, బాధపడకు..., ఒక్క నిమిషం ఆగు..., or భలే అడిగావు! Make the first sentence short, specific and complete. Use at most two short sentences, no markdown.
+Start every response with exactly one uppercase mood code ANGRY, SAD, SCAM, DANGER, NORMAL or HAPPY followed by | then only spoken Telugu. Example: HAPPY|భలే అడిగావు!"""
     @Synchronized
-    fun reply(context:Context,words:String):Answer {
+    fun reply(context:Context,words:String, emit:(Answer)->Unit = {}):Answer {
         val api=personal(context)
         val direct=api.isNotBlank()
         require(direct || BuildConfig.API_URL.isNotBlank()) { "Gemini API key missing. Open My Circle & Privacy → Gemini API key." }
-        val url=if(direct) "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent" else BuildConfig.API_URL
+        val url=if(direct) "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse" else BuildConfig.API_URL
         val conn=URL(url).openConnection() as HttpsURLConnection
         try {
             conn.connectTimeout=6000; conn.readTimeout=15000; conn.instanceFollowRedirects=false
@@ -68,7 +69,7 @@ object Brain {
                 conn.setRequestProperty("x-goog-api-key",api)
                 JSONObject().put("system_instruction",parts(prompt))
                     .put("contents",previous.put(question))
-                    .put("generationConfig",JSONObject(config))
+                    .put("generationConfig",JSONObject().put("temperature",0.7).put("maxOutputTokens",120))
             } else JSONObject().put("text",text).put("history",previous)
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             val status=conn.responseCode
@@ -78,18 +79,28 @@ object Brain {
                 if(direct) reason=reason.replace(api,"[redacted]")
                 error("Gemini HTTP $status: "+reason.ifBlank { conn.responseMessage })
             }
-            val json=JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            val parsed=if(!direct) json else {
-                val candidate=json.optJSONArray("candidates")?.optJSONObject(0) ?: error("No Gemini candidate")
-                val segments=candidate.getJSONObject("content").getJSONArray("parts")
-                val raw=(0 until segments.length()).joinToString("") {
-                    val part=segments.getJSONObject(it)
-                    if(part.optBoolean("thought")) "" else part.optString("text")
+            val local=route(words)
+            val stream=SpokenStream { mood,line -> emit(Answer(line,responseRoute(local,mood))) }
+            conn.inputStream.bufferedReader().use { reader ->
+                if(!direct) {
+                    val json=JSONObject(reader.readText())
+                    stream.feed(json.optString("mood")+"|"+json.getString("text"))
+                } else reader.forEachLine { line ->
+                    if(!line.startsWith("data:")) return@forEachLine
+                    val data=line.substring(5).trim()
+                    if(data.isEmpty() || data=="[DONE]") return@forEachLine
+                    val event=JSONObject(data)
+                    if(event.has("error")) error("Gemini stream error")
+                    val candidate=event.optJSONArray("candidates")?.optJSONObject(0) ?: return@forEachLine
+                    val parts=candidate.optJSONObject("content")?.optJSONArray("parts") ?: return@forEachLine
+                    for(i in 0 until parts.length()) {
+                        val part=parts.getJSONObject(i)
+                        if(!part.optBoolean("thought")) stream.feed(part.optString("text"))
+                    }
                 }
-                JSONObject(raw)
             }
-            val reply=parsed.getString("text").trim().also { require(it.isNotEmpty()) }
-            val mood=responseRoute(route(words),parsed.optString("mood"))
+            val reply=stream.finish()
+            val mood=responseRoute(local,stream.mood)
             history.remember(question,parts(reply.take(2000)).put("role","model"))
             return Answer(reply,mood)
         } finally { conn.disconnect() }
