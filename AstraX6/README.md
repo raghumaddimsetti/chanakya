@@ -1,6 +1,33 @@
-# Chanakya Astra X 0.8 • Android prototype
+# Chanakya Astra X 0.9 • Android prototype
 
-Home → Study starts offline five-question aptitude rounds with explanations. Missed IDs persist in the encrypted vault until answered correctly. The active round resets on activity recreation. Home → Expenses requires device credentials. Record today’s INR expenses locally, view totals by month and category, or tap an entry to confirm deletion. Limit 2,000 entries. No bank connection or voice expense logging.
+## 0.9 • Android actions and optional integrations
+
+Use Home → Actions to type a command, or tap the orb and speak with the app visible. Voice recognition depends on the installed language model. These examples cover the supported syntax. Most actions currently use English.
+
+| Try | Result after review |
+| --- | --- |
+| alarm 6:30 am | Open Clock for the next occurrence. Set a particular day in Clock. |
+| timer 10 minutes | Request an Android timer |
+| call followed by a number | Open the dialer. You place the call. No contact search. |
+| whatsapp Hello Amma | Pick a recipient and send the draft yourself in WhatsApp |
+| open maps | Launch Maps. Other supported names are YouTube, WhatsApp, Chrome and Gmail. |
+| today ₹450 groceries ki spend chesa | Unlock and confirm a Food entry for today |
+| light on / light off | Request a change to one configured Home Assistant light through the private server |
+
+The app does not run these actions from the background. Unrecognized voice questions may be sent to Gemini when configured. Avoid speaking secrets. Do not rely on a voice command for emergency response.
+
+- Guardian → Check text evaluates pasted text locally with keyword rules. It cannot verify URLs or senders. No inbox access.
+- Chanakya Niti uses Gemini for practical conflict guidance. Settings → Manage personal AI memories lets you add or forget up to 12 encrypted entries. Entries accompany Gemini requests, including image questions. Forgetting clears local chat context and does not retract earlier submissions. Optional Home suggestions use time of day, remaining focus time and revision count.
+- Vision → Live preview uses the rear camera. Start sends up to three still frames for analysis with a minimum five-second gap after each answer. Stop prevents future captures. This is sampled analysis, not video streaming.
+- Offline AI requires importing a compatible trusted MediaPipe .task model in Settings. No weights are bundled. Use Home → Ask offline for one text prompt at a time. Model loading can take time and may fail on low-memory devices. No cloud fallback in this path.
+- Optional wake word requires a Picovoice account, access key and compatible Android Porcupine 3 custom Chanakya .ppn model. Import from Settings, then start standby and wait for acknowledgement before speaking a command. Standard recognition still handles a wake word plus command in one utterance. Test lock-screen behavior and battery consumption on each target phone.
+- Private server mode supports cloud speech for AI replies only. Standard device speech handles local responses and fallback. Network voice is opt-in and may incur charges. See [server setup](server/README.md).
+
+### Verification scope
+
+Standalone Kotlin tests cover actions, simple risk indicators, routing, local commands, practice questions and expense arithmetic. The relay tests mock all upstream calls. Test camera consent and stop, cancellation of each action, locked phone behavior, AI provider changes, model import, network failures and hardware compatibility before release. No APK or running service is included.
+
+Home → Study starts offline five-question aptitude rounds with explanations. Missed IDs persist in the encrypted vault until answered correctly. The active round resets on activity recreation. Home → Expenses requires device credentials. Record today’s INR expenses locally, view totals by month and category, or tap an entry to confirm deletion. Limit 2,000 entries. No bank connection.
 
 Open the AstraX6 directory in Android Studio. Use SDK 35, JDK 17 and Gradle 8.9. No wrapper or APK is bundled.
 

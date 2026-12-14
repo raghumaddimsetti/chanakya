@@ -17,7 +17,7 @@ class Expenses(private val host: Activity) {
         entries.clear()
     }
 
-    fun open() {
+    fun open(draft: Action.Expense? = null) {
         close()
         month = YearMonth.now()
         try {
@@ -28,7 +28,21 @@ class Expenses(private val host: Activity) {
                     Spend(LocalDate.parse(row.getString(0)), row.getString(1), row.getLong(2))
                 )
             }
-            summary()
+            if (draft != null && entries.size < 2000) {
+                val day = LocalDate.now()
+                show(
+                    AlertDialog.Builder(host)
+                        .setTitle("Confirm expense")
+                        .setMessage(draft.preview)
+                        .setNegativeButton("Cancel") { _, _ -> close() }
+                        .setPositiveButton("Save") { _, _ ->
+                            save(entries + Spend(day, draft.category, draft.paise))
+                        }
+                )
+            } else {
+                if (draft != null) message("Expense storage full.")
+                summary()
+            }
         } catch (e: Exception) {
             close()
             message("Could not read expenses. No changes made.")

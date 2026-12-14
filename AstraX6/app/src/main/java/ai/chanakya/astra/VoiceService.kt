@@ -12,6 +12,7 @@ class VoiceService : Service(), RecognitionListener {
         var phase = VoicePhase.OFF
             private set
 
+        var review: ((Action) -> Unit)? = null
         var observer: ((VoicePhase) -> Unit)? = null
     }
 
@@ -29,6 +30,7 @@ class VoiceService : Service(), RecognitionListener {
     private var speaking = false
     private var lang = "en-IN"
     private var thinking = false
+    private var dedicated: WakeEngine? = null
     private var lastTurn = 0L
 
     override fun onBind(i: Intent?) = null
@@ -83,6 +85,27 @@ class VoiceService : Service(), RecognitionListener {
         }
         lang = getSharedPreferences("settings", 0).getString("language", "en-IN") ?: "en-IN"
         running = true
+        if (!awake && WakeEngine.access.isNotEmpty()) {
+            dedicated =
+                WakeEngine(
+                    this,
+                    {
+                        awake = true
+                        lastTurn = SystemClock.elapsedRealtime()
+                        say(
+                            when (lang) {
+                                "te-IN" -> "చెప్పండి"
+                                "hi-IN" -> "बोलिए"
+                                else -> "Yes?"
+                            }
+                        )
+                    },
+                    {
+                        show(VoicePhase.ERROR)
+                        stopSelf()
+                    },
+                )
+        }
         recognizer =
             SpeechRecognizer.createOnDeviceSpeechRecognizer(this).apply {
                 setRecognitionListener(this@VoiceService)
@@ -92,6 +115,16 @@ class VoiceService : Service(), RecognitionListener {
                 if (running && status == TextToSpeech.SUCCESS) {
                     ready = true
                     tts?.language = Locale.forLanguageTag(lang)
+                    tts?.voices
+                        ?.filter {
+                            it.locale.language == Locale.forLanguageTag(lang).language &&
+                                !it.isNetworkConnectionRequired
+                        }
+                        ?.maxByOrNull {
+                            it.quality + if (it.locale.toLanguageTag() == lang) 1000 else 0
+                        }
+                        ?.let { tts?.voice = it }
+                    tts?.setSpeechRate(0.97f)
                 }
             }
         tts?.setOnUtteranceProgressListener(
@@ -128,8 +161,12 @@ class VoiceService : Service(), RecognitionListener {
     private fun listen() {
         if (!running || speaking || thinking) return
         try {
-            if (awake && SystemClock.elapsedRealtime()-lastTurn>90000) awake=false
+            if (awake && SystemClock.elapsedRealtime() - lastTurn > 90000) awake = false
             show(if (awake) VoicePhase.LISTENING else VoicePhase.STANDBY)
+            if (!awake && dedicated != null) {
+                dedicated?.start()
+                return
+            }
             recognizer?.startListening(
                 Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(
@@ -140,6 +177,40 @@ class VoiceService : Service(), RecognitionListener {
             )
         } catch (e: Exception) {
             stopSelf()
+        }
+    }
+
+    private var player: android.media.MediaPlayer? = null
+
+    private fun speakReply(text: String, audio: SpeechAudio?) {
+        if (audio == null) {
+            say(text)
+            return
+        }
+        val p = android.media.MediaPlayer()
+        player = p
+        speaking = true
+        show(VoicePhase.SPEAKING)
+        fun finish(failed: Boolean) {
+            if (player !== p) return
+            player = null
+            p.release()
+            speaking = false
+            if (running) {
+                if (failed) say(text) else schedule(350)
+            }
+        }
+        try {
+            p.setDataSource(audio)
+            p.setOnCompletionListener { finish(false) }
+            p.setOnErrorListener { _, _, _ ->
+                finish(true)
+                true
+            }
+            p.setOnPreparedListener { if (player === p && running) it.start() }
+            p.prepareAsync()
+        } catch (e: Exception) {
+            finish(true)
         }
     }
 
@@ -194,6 +265,17 @@ class VoiceService : Service(), RecognitionListener {
             return
         }
         lastTurn = SystemClock.elapsedRealtime()
+        val action = Actions.parse(raw)
+        if (action != null) {
+            val ui = review
+            if (ui == null) {
+                say("Open Chanakya and repeat the command to review it.")
+                return
+            }
+            ui(action)
+            stopSelf()
+            return
+        }
         if (Offline.list(raw) || Offline.recall(raw)) {
             say("Open Chanakya and unlock private memory to read saved information.")
             return
@@ -212,6 +294,7 @@ class VoiceService : Service(), RecognitionListener {
         thinking = true
         val relationship =
             getSharedPreferences("settings", 0).getString("relationship", "Friend") ?: "Friend"
+        val session = Brain.session
         Thread {
                 val reply =
                     try {
@@ -219,11 +302,19 @@ class VoiceService : Service(), RecognitionListener {
                     } catch (e: Exception) {
                         "AI connection unavailable. Please try again."
                     }
+                val audio =
+                    if (
+                        session === Brain.session &&
+                            session.endpoint.isNotBlank() &&
+                            getSharedPreferences("settings", 0).getBoolean("cloudVoice", false)
+                    )
+                        runCatching { SpeechAudio.request(session, reply, lang) }.getOrNull()
+                    else null
                 handler.post {
                     thinking = false
                     if (running) {
                         lastTurn = SystemClock.elapsedRealtime()
-                        say(reply)
+                        if (session === Brain.session) speakReply(reply, audio) else schedule(350)
                     }
                 }
             }
@@ -259,7 +350,10 @@ class VoiceService : Service(), RecognitionListener {
         if (phase != VoicePhase.ERROR) show(VoicePhase.OFF)
         running = false
         handler.removeCallbacksAndMessages(null)
+        dedicated?.release()
         recognizer?.destroy()
+        player?.release()
+        player = null
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()

@@ -42,6 +42,7 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         Brain.preference =
             runCatching { Vault.get(this, "ai_preference").orEmpty() }.getOrDefault("")
+        Brain.facts = runCatching { Vault.get(this, "facts").orEmpty() }.getOrDefault("")
         direct = savedInstanceState?.getBoolean("direct") ?: false
         render(savedInstanceState?.getInt("tab") ?: 0)
     }
@@ -50,6 +51,18 @@ class MainActivity : Activity() {
         out.putInt("tab", page)
         out.putBoolean("direct", direct)
         super.onSaveInstanceState(out)
+    }
+
+    private var draft: Action.Expense? = null
+
+    override fun onResume() {
+        super.onResume()
+        VoiceService.review = { action -> reviewAction(action) }
+    }
+
+    override fun onPause() {
+        VoiceService.review = null
+        super.onPause()
     }
 
     override fun onStop() {
@@ -210,7 +223,40 @@ class MainActivity : Activity() {
                 tile(tr("Expenses", "ఖర్చులు", "खर्च")) { Advanced.unlock(this, 84) },
             )
         )
-        button("Sarkari Mitra") { scheme() }
+        body.addView(
+            row(tile("Sarkari Mitra") { scheme() }, tile("Chanakya Niti") { scheme(true) })
+        )
+        if (OnDevice.installed(this))
+            button("Ask offline") {
+                input("Private question • no cloud") { q -> localJob { OnDevice.ask(this, q) } }
+            }
+        button("Actions • type a command") {
+            input("alarm 6:30 am / open maps / spent 450 on food") {
+                reviewAction(
+                    Actions.parse(it)
+                        ?: Action.Help(
+                            "Try call +91… , whatsapp Hello, light on, timer 5 minutes or open YouTube."
+                        )
+                )
+            }
+        }
+        if (prefs.getBoolean("suggestions", false)) {
+            val count =
+                runCatching {
+                        Vault.get(this, "revision")?.split(",")?.count { it.isNotBlank() } ?: 0
+                    }
+                    .getOrDefault(0)
+            if (count > 0) button("Review $count missed questions") { render(4) }
+            else if (prefs.getLong("focusEnd", 0) > System.currentTimeMillis())
+                button("Return to focus session") { render(1) }
+            else
+                button(
+                    if (java.time.LocalTime.now().hour < 12) "Morning • try five questions"
+                    else "Try a 25-minute focus session"
+                ) {
+                    render(if (java.time.LocalTime.now().hour < 12) 4 else 1)
+                }
+        }
     }
 
     private fun voice(now: Boolean) {
@@ -248,6 +294,15 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
         super.onRequestPermissionsResult(r, p, g)
+        if (r == 2 || r == 3) {
+            if (g.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                if (r == 2) startActivity(Intent(this, LiveVision::class.java))
+                else
+                    runCatching { Extensions.camera(this) }
+                        .onFailure { toast("Camera unavailable") }
+            } else toast("Camera permission required for capture.")
+            return
+        }
         if (r == 1 && g.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoice()
         else toast("Microphone permission needed for voice.")
     }
@@ -371,18 +426,21 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun scheme() {
+    private fun scheme(niti: Boolean = false) {
         if (Brain.key.isBlank()) {
             toast("Configure Gemini in Settings first.")
             render(2)
             return
         }
-        input("Scheme question • sent to Gemini. Omit IDs and bank details.") { q ->
+        input(
+            if (niti) "Niti • sent to Gemini. Omit names and secrets."
+            else "Scheme question • sent to Gemini. Omit IDs and bank details."
+        ) { q ->
             val lang = prefs.getString("language", "en-IN") ?: "en-IN"
             val role = prefs.getString("relationship", "Friend") ?: "Friend"
             val dialog =
                 AlertDialog.Builder(this)
-                    .setTitle("Sarkari Mitra")
+                    .setTitle(if (niti) "Chanakya Niti" else "Sarkari Mitra")
                     .setMessage("Checking your question…")
                     .setPositiveButton("Close", null)
                     .show()
@@ -390,8 +448,10 @@ class MainActivity : Activity() {
                     val answer =
                         runCatching {
                                 Brain.ask(
-                                    "Government scheme question. Ask for missing eligibility details, never guarantee approval, do not invent links. " +
-                                        q,
+                                    if (niti) "Niti " + q
+                                    else
+                                        "Government scheme question. Ask for missing eligibility details, never guarantee approval, do not invent links. " +
+                                            q,
                                     lang,
                                     role,
                                 )
@@ -400,7 +460,8 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         if (dialog.isShowing && !isDestroyed)
                             dialog.setMessage(
-                                answer + "\n\nVerify current rules on the official portal."
+                                if (niti) answer
+                                else answer + "\n\nVerify current rules on the official portal."
                             )
                     }
                 }
@@ -441,6 +502,27 @@ class MainActivity : Activity() {
         }
         label("Voice", 20)
         button("Start standby / stop active mic") { voice(false) }
+        label("Optional Porcupine wake word • session only", 16, blue)
+        label(
+            "Select a trusted Android v3 Chanakya .ppn file, then enter a Picovoice key for activation. Start standby and wait for the greeting before speaking. Restart standby after changes.",
+            14,
+            muted,
+        )
+        button("Import wake word") {
+            if (VoiceService.phase !in listOf(VoicePhase.OFF, VoicePhase.ERROR))
+                toast("Stop the microphone first.")
+            else
+                startActivityForResult(
+                    Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .setType("*/*")
+                        .addCategory(Intent.CATEGORY_OPENABLE),
+                    88,
+                )
+        }
+        button("Use standard recognition") {
+            WakeEngine.access = ""
+            toast("Restart standby for the change.")
+        }
         label("Gemini • session only", 20)
         label("AI requests include recent chat context and your saved AI preference.", 14, muted)
         val key =
@@ -460,17 +542,100 @@ class MainActivity : Activity() {
             if (key.text.isBlank() || model.text.isBlank()) toast("Enter a key and model ID")
             else {
                 Brain.model = model.text.toString().trim()
-                Brain.key = key.text.toString().trim()
+                Brain.session = Brain.Session(key.text.toString().trim())
                 key.text.clear()
                 toast("Configured. Connection checked on first request.")
             }
         }
+        body.addView(
+            Switch(this).apply {
+                text =
+                    "Cloud voice via private server • sends AI reply text to Google Cloud TTS. Charges may apply."
+                isChecked = prefs.getBoolean("cloudVoice", false)
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean("cloudVoice", checked).apply()
+                }
+            }
+        )
+        button("Use private HTTPS server") {
+            input("Trusted server • https://host") {
+                val base = it.trimEnd('/')
+                val uri = android.net.Uri.parse(base)
+                if (
+                    uri.scheme != "https" ||
+                        uri.host.isNullOrBlank() ||
+                        uri.userInfo != null ||
+                        !uri.path.isNullOrEmpty() ||
+                        uri.query != null ||
+                        uri.fragment != null
+                ) {
+                    toast("Enter an HTTPS server origin only.")
+                    return@input
+                }
+                val token =
+                    EditText(this).apply {
+                        hint = "Server access token"
+                        inputType = 129
+                        isSaveEnabled = false
+                    }
+                AlertDialog.Builder(this)
+                    .setTitle("Trust " + uri.host + "?")
+                    .setMessage(
+                        "This server receives AI questions, selected images and saved preference for Gemini. Light commands use its configured device. Enter only your server token."
+                    )
+                    .setView(token)
+                    .setPositiveButton("Connect") { _, _ ->
+                        if (token.text.length >= 32) {
+                            Brain.session = Brain.Session(token.text.toString(), base)
+                            toast("Server configured for this session.")
+                        } else toast("Token too short")
+                        token.text.clear()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
         button("Disconnect & clear chat") {
-            Brain.key = ""
+            Brain.session = Brain.Session()
             Thread { Brain.clear() }.start()
             toast("Disconnected")
         }
+        label("Offline model", 20)
+        label(
+            "Import a trusted MediaPipe .task model up to 4 GiB. Needs compatible hardware and free space. Model files are stored privately on this phone.",
+            14,
+            muted,
+        )
+        button("Import local model") {
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .setType("*/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE),
+                87,
+            )
+        }
+        if (OnDevice.installed(this))
+            button("Remove local model") {
+                AlertDialog.Builder(this)
+                    .setTitle("Remove the imported model?")
+                    .setPositiveButton("Remove") { _, _ ->
+                        localJob { if (OnDevice.remove(this)) "Removed" else "Unable to remove" }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
         label("Memory & data", 20)
+        body.addView(
+            Switch(this).apply {
+                text = "Home suggestions using time, focus and revision count"
+                isChecked = prefs.getBoolean("suggestions", false)
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean("suggestions", checked).apply()
+                }
+            }
+        )
+        button("Manage personal AI memories") { Advanced.unlock(this, 89) }
+        button("Review or forget saved AI preference") { Advanced.unlock(this, 86) }
         button("Unlock tasks and notes") { Advanced.unlock(this) }
         button("Save AI preference") {
             val field = EditText(this@MainActivity)
@@ -532,7 +697,17 @@ class MainActivity : Activity() {
 
     private fun guardian() {
         android.app.AlertDialog.Builder(this@MainActivity)
-            .setTitle("Safety")
+            .setTitle("Guardian")
+            .setNeutralButton("Check text") { _, _ ->
+                input("Paste suspicious text • offline check") {
+                    privateDialog =
+                        AlertDialog.Builder(this)
+                            .setTitle("Guardian")
+                            .setMessage(Guardian.assess(it))
+                            .setPositiveButton("Close", null)
+                            .show()
+                }
+            }
             .setMessage("Emergency: 112. Financial cyber fraud: 1930. Never share OTP or PIN.")
             .setPositiveButton("Open dialer 1930") { _, _ ->
                 startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:1930")))
@@ -548,6 +723,16 @@ class MainActivity : Activity() {
             16,
             muted,
         )
+        button("Live preview • three frames") {
+            if (Brain.key.isBlank()) {
+                toast("Configure Gemini first")
+                render(2)
+            } else if (
+                checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            )
+                startActivity(Intent(this, LiveVision::class.java))
+            else requestPermissions(arrayOf(Manifest.permission.CAMERA), 2)
+        }
         button("Capture photo") {
             if (Brain.key.isBlank()) {
                 toast("Configure Gemini first")
@@ -559,7 +744,12 @@ class MainActivity : Activity() {
                     )
                     .setPositiveButton("Continue") { _, _ ->
                         try {
-                            Extensions.camera(this@MainActivity)
+                            if (
+                                checkSelfPermission(Manifest.permission.CAMERA) ==
+                                    PackageManager.PERMISSION_GRANTED
+                            )
+                                Extensions.camera(this@MainActivity)
+                            else requestPermissions(arrayOf(Manifest.permission.CAMERA), 3)
                         } catch (e: Exception) {
                             Toast.makeText(
                                     this@MainActivity,
@@ -591,7 +781,57 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 85) {
+            val pending = draft
+            draft = null
+            if (resultCode == RESULT_OK && pending != null) expenses.open(pending)
+            return
+        }
         if (resultCode != RESULT_OK) return
+        if (requestCode == 88)
+            data?.data?.let { uri ->
+                runCatching { WakeEngine.import(this, uri) }
+                    .onSuccess {
+                        WakeEngine.access = ""
+                        val field =
+                            EditText(this).apply {
+                                hint = "Picovoice access key"
+                                inputType = 129
+                                isSaveEnabled = false
+                            }
+                        AlertDialog.Builder(this)
+                            .setTitle("Activate Porcupine for this session")
+                            .setView(field)
+                            .setPositiveButton("Use") { _, _ ->
+                                WakeEngine.access = field.text.toString().trim()
+                                field.text.clear()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                    .onFailure { toast("Unable to import wake word") }
+            }
+        if (requestCode == 87)
+            data?.data?.let { uri ->
+                localJob {
+                    OnDevice.install(this, uri)
+                    "Offline model ready."
+                }
+            }
+        if (requestCode == 89) memories()
+        if (requestCode == 86) {
+            privateDialog =
+                AlertDialog.Builder(this)
+                    .setTitle("Shared AI preference")
+                    .setMessage(Brain.preference.ifBlank { "No preference saved." })
+                    .setNegativeButton("Close", null)
+                    .setPositiveButton("Forget & clear chat") { _, _ ->
+                        Vault.remove(this, "ai_preference")
+                        Brain.preference = ""
+                        Thread { Brain.clear() }.start()
+                    }
+                    .show()
+        }
         if (requestCode == 81) workspace()
         if (requestCode == 84) expenses.open()
         if (requestCode in 82..83 && data != null) {
@@ -709,5 +949,194 @@ class MainActivity : Activity() {
         score = 0
         picked = null
         render(4)
+    }
+
+    private fun reviewAction(action: Action) {
+        if (action is Action.Expense) {
+            draft = action
+            Advanced.unlock(this, 85)
+            return
+        }
+        if (action is Action.Help) {
+            toast(action.preview)
+            return
+        }
+        privateDialog =
+            AlertDialog.Builder(this)
+                .setTitle("Review action")
+                .setMessage(action.preview)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Continue") { _, _ ->
+                    if (action is Action.Lamp) {
+                        switchLamp(action.on)
+                        return@setPositiveButton
+                    }
+                    val intent =
+                        when (action) {
+                            is Action.Alarm ->
+                                Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                                    .putExtra(android.provider.AlarmClock.EXTRA_HOUR, action.hour)
+                                    .putExtra(
+                                        android.provider.AlarmClock.EXTRA_MINUTES,
+                                        action.minute,
+                                    )
+                                    .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, false)
+                            is Action.Timer ->
+                                Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                                    .putExtra(
+                                        android.provider.AlarmClock.EXTRA_LENGTH,
+                                        action.minutes * 60,
+                                    )
+                                    .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, false)
+                            is Action.Dial ->
+                                Intent(
+                                    Intent.ACTION_DIAL,
+                                    android.net.Uri.fromParts("tel", action.number, null),
+                                )
+                            is Action.Share ->
+                                Intent(Intent.ACTION_SEND)
+                                    .setType("text/plain")
+                                    .setPackage("com.whatsapp")
+                                    .putExtra(Intent.EXTRA_TEXT, action.message)
+                            is Action.Launch -> packageManager.getLaunchIntentForPackage(action.pkg)
+                            else -> null
+                        }
+                    try {
+                        if (intent == null) toast("App is not installed.")
+                        else startActivity(intent)
+                    } catch (e: Exception) {
+                        toast("No supported app available.")
+                    }
+                }
+                .show()
+    }
+
+    private fun memories() {
+        val facts = Brain.facts.lines().filter { it.isNotBlank() }
+        fun store(next: List<String>) {
+            try {
+                val value = next.joinToString("\n")
+                Vault.put(this, "facts", value)
+                Brain.facts = value
+                Thread { Brain.clear() }.start()
+                toast("Memory updated")
+            } catch (e: Exception) {
+                toast("Storage unavailable")
+            }
+        }
+        privateDialog =
+            AlertDialog.Builder(this)
+                .setTitle("Shared memories • tap to forget")
+                .setItems(facts.toTypedArray()) { _, i ->
+                    privateDialog =
+                        AlertDialog.Builder(this)
+                            .setTitle("Forget this memory?")
+                            .setMessage(facts[i])
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Forget") { _, _ ->
+                                store(facts.filterIndexed { j, _ -> i != j })
+                            }
+                            .show()
+                }
+                .setPositiveButton("Add") { _, _ ->
+                    if (facts.size >= 12) toast("Remove a memory first.")
+                    else {
+                        val field =
+                            EditText(this).apply {
+                                hint = "Goal or preference"
+                                isSingleLine = true
+                                filters = arrayOf(android.text.InputFilter.LengthFilter(160))
+                            }
+                        privateDialog =
+                            AlertDialog.Builder(this)
+                                .setTitle("Remember for future Gemini requests?")
+                                .setMessage(
+                                    "This is encrypted locally and included in cloud AI requests. Do not enter secrets."
+                                )
+                                .setView(field)
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Save") { _, _ ->
+                                    val value =
+                                        field.text.toString().trim().lines().joinToString(" ")
+                                    if (value.isNotBlank()) store((facts + value).distinct())
+                                }
+                                .show()
+                    }
+                }
+                .setNegativeButton("Close", null)
+                .show()
+    }
+
+    private fun switchLamp(on: Boolean) {
+        val session = Brain.session
+        if (session.endpoint.isBlank()) {
+            toast("Configure a private server with a light first.")
+            return
+        }
+        Thread {
+                val reply =
+                    runCatching {
+                            val c =
+                                java.net.URL(session.endpoint + "/light").openConnection()
+                                    as javax.net.ssl.HttpsURLConnection
+                            try {
+                                c.requestMethod = "POST"
+                                c.instanceFollowRedirects = false
+                                c.doOutput = true
+                                c.connectTimeout = 7000
+                                c.readTimeout = 12000
+                                c.setRequestProperty("Authorization", "Bearer " + session.key)
+                                c.setRequestProperty("Content-Type", "application/json")
+                                c.outputStream.use {
+                                    it.write(
+                                        org.json.JSONObject().put("on", on).toString().toByteArray()
+                                    )
+                                }
+                                if (c.responseCode == 200) "Home Assistant accepted the command."
+                                else "Light request failed."
+                            } finally {
+                                c.disconnect()
+                            }
+                        }
+                        .getOrDefault("Could not reach the server.")
+                runOnUiThread { if (!isDestroyed) toast(reply) }
+            }
+            .start()
+    }
+
+    private fun localJob(job: () -> String) {
+        if (!busy.compareAndSet(false, true)) {
+            toast("Model busy")
+            return
+        }
+        toast("Working on device…")
+        Thread {
+                val result =
+                    try {
+                        job()
+                    } catch (e: Exception) {
+                        "Check model compatibility, storage and RAM."
+                    } catch (e: LinkageError) {
+                        "Model runtime unavailable on this device."
+                    } finally {
+                        busy.set(false)
+                    }
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing && hasWindowFocus()) {
+                        render(page)
+                        privateDialog =
+                            AlertDialog.Builder(this)
+                                .setTitle("Offline AI")
+                                .setMessage(result)
+                                .setPositiveButton("Close", null)
+                                .show()
+                    }
+                }
+            }
+            .start()
+    }
+
+    companion object {
+        private val busy = java.util.concurrent.atomic.AtomicBoolean()
     }
 }

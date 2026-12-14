@@ -1,0 +1,28 @@
+package ai.chanakya.astra
+
+fun main(){
+    fun parse(s:String)=Actions.parse(s)
+    check((parse("alarm 12 am") as Action.Alarm).hour==0)
+    check((parse("alarm 12:30 pm") as Action.Alarm).hour==12)
+    check((parse("wake me up at 6:45 PM") as Action.Alarm).hour==18)
+    check((parse("అలారం 09:15") as Action.Alarm).minute==15)
+    check(parse("alarm 24:00") is Action.Help)
+    check(parse("tomorrow set alarm 8 am") is Action.Help)
+    check((parse("timer 15 minutes") as Action.Timer).minutes==15)
+    check(parse("timer 0 minutes") is Action.Help)
+    check((parse("call +91 12345 67890") as Action.Dial).number=="+911234567890")
+    check(parse("call amma") is Action.Help)
+    check((parse("WhatsApp Hello Amma") as Action.Share).message=="Hello Amma")
+    check((parse("open maps") as Action.Launch).name=="maps")
+    check(parse("open unknown") is Action.Help)
+    check((parse("today ₹450 groceries ki spend chesa") as Action.Expense).paise==45000L)
+    check((parse("spent 120.50 on travel") as Action.Expense).paise==12050L)
+    check(parse("spent 0 on food") is Action.Help)
+    check((parse("light off") as Action.Lamp).on==false)
+    check(parse("what time is it") == null)
+    check(Guardian.assess("urgent share OTP").startsWith("High risk"))
+    check(Guardian.assess("https://example.org").startsWith("Caution"))
+    check(Guardian.assess("hello").startsWith("No matching"))
+    check(AgentPolicy.route("Niti family").startsWith("Niti"))
+    println("22 action, Guardian and Niti checks passed")
+}
