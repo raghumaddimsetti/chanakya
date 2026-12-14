@@ -193,6 +193,7 @@ class MainActivity : Activity() {
             5 -> more()
             6 -> village()
             7 -> emergency()
+            8 -> geminiPage()
         }
     }
 
@@ -226,7 +227,8 @@ class MainActivity : Activity() {
                 when (phase) {
                     VoicePhase.OFF ->
                         if (Brain.key.isBlank()) "Local commands  ·  Mic off"
-                        else "AI configured  ·  Mic off"
+                        else if (Brain.session.endpoint.isBlank()) "Gemini connected  ·  Mic off"
+                        else "Private server  ·  Mic off"
                     VoicePhase.STARTING -> "Starting microphone…"
                     VoicePhase.STANDBY -> "Say “Chanakya”"
                     VoicePhase.LISTENING -> tr("Listening…", "వింటున్నాను…", "सुन रहा हूँ…")
@@ -243,6 +245,22 @@ class MainActivity : Activity() {
         }
         VoiceService.observer = update
         update(VoiceService.phase)
+        body.addView(
+            row(
+                tile(if (Brain.key.isBlank()) "Connect Gemini" else "Gemini Chat", true) {
+                    render(8)
+                },
+                tile(tr("Calculator", "లెక్కలు", "गणना")) {
+                    input("450 × 12  /  15% of 800") { s ->
+                        info(
+                            "Offline calculator",
+                            Calculator.solve(s)
+                                ?: "Use two numbers with +, − (hyphen), *, / or % of.",
+                        )
+                    }
+                },
+            )
+        )
         body.addView(row(tile("Routines") { render(5) }, tile("Screen guide") { screenMenu() }))
         label("QUICK ACTIONS", 12, muted)
         body.addView(row(tile("Vision") { render(3) }, tile("Guardian") { guardian() }))
@@ -297,6 +315,20 @@ class MainActivity : Activity() {
     private fun voice(now: Boolean) {
         if (VoiceService.phase !in listOf(VoicePhase.OFF, VoicePhase.ERROR)) {
             stopService(Intent(this, VoiceService::class.java))
+            return
+        }
+        if (
+            Build.VERSION.SDK_INT < 31 ||
+                !android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+        ) {
+            AlertDialog.Builder(this)
+                .setTitle("Voice recognition unavailable")
+                .setMessage(
+                    "This voice mode needs Android 12+ with on-device recognition. You can still type."
+                )
+                .setPositiveButton("Open chat") { _, _ -> render(8) }
+                .setNegativeButton("Cancel", null)
+                .show()
             return
         }
         direct = now
@@ -565,30 +597,7 @@ class MainActivity : Activity() {
             WakeEngine.access = ""
             toast("Restart standby for the change.")
         }
-        label("Gemini • session only", 20)
-        label("AI requests include recent chat context and your saved AI preference.", 14, muted)
-        val key =
-            EditText(this).apply {
-                hint = "Personal API key"
-                inputType = 129
-                isSaveEnabled = false
-                body.addView(this)
-            }
-        val model =
-            EditText(this).apply {
-                hint = "Model ID"
-                setText(Brain.model)
-                body.addView(this)
-            }
-        button("Connect for this session") {
-            if (key.text.isBlank() || model.text.isBlank()) toast("Enter a key and model ID")
-            else {
-                Brain.model = model.text.toString().trim()
-                Brain.session = Brain.Session(key.text.toString().trim())
-                key.text.clear()
-                toast("Configured. Connection checked on first request.")
-            }
-        }
+        button("Gemini • connect, test or chat") { render(8) }
         body.addView(
             Switch(this).apply {
                 text =
@@ -628,6 +637,7 @@ class MainActivity : Activity() {
                     .setView(token)
                     .setPositiveButton("Connect") { _, _ ->
                         if (token.text.length >= 32) {
+                            chat.clear()
                             Brain.session = Brain.Session(token.text.toString(), base)
                             toast("Server configured for this session.")
                         } else toast("Token too short")
@@ -638,6 +648,7 @@ class MainActivity : Activity() {
             }
         }
         button("Disconnect & clear chat") {
+            chat.clear()
             Brain.session = Brain.Session()
             Thread { Brain.clear() }.start()
             toast("Disconnected")
@@ -710,7 +721,10 @@ class MainActivity : Activity() {
                 }
                 .show()
         }
-        button("Clear conversation") { Thread { Brain.clear() }.start() }
+        button("Clear conversation") {
+            chat.clear()
+            Thread { Brain.clear() }.start()
+        }
         button("Delete all tasks") {
             AlertDialog.Builder(this)
                 .setTitle("Delete all tasks?")
@@ -1600,6 +1614,172 @@ class MainActivity : Activity() {
             6 -> render(3)
             7 -> render(6)
             8 -> scheme(true)
+        }
+    }
+
+    private val chat = mutableListOf<Pair<String, String>>()
+    private var busyChat = false
+    private var checking = false
+    private var chatId = 0
+
+    private fun geminiPage() {
+        label("Gemini", 28)
+        if (Brain.key.isBlank()) {
+            label(
+                tr(
+                    "Connect once per app session",
+                    "ఈ సెషన్ కోసం కనెక్ట్ చేయండి",
+                    "इस सत्र के लिए कनेक्ट करें",
+                ),
+                18,
+                blue,
+            )
+            label(
+                "Use a personal Gemini API key from Google AI Studio. It stays in memory for this session. Never share it in chat.",
+                15,
+                muted,
+            )
+            button("Open Google AI Studio") { web("https://aistudio.google.com/apikey") }
+            val key =
+                EditText(this).apply {
+                    hint = "Gemini API key"
+                    inputType = 129
+                    isSaveEnabled = false
+                    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                    body.addView(this)
+                }
+            val model =
+                EditText(this).apply {
+                    hint = "Optional model ID • auto-select Flash"
+                    isSingleLine = true
+                    body.addView(this)
+                }
+            label(
+                "The test sends only “Reply with OK” to Google. Later AI requests include recent context, preferences and shared memories. Usage charges may apply.",
+                14,
+                muted,
+            )
+            val status = label(if (checking) "Testing…" else "", 15, blue)
+            button("Test & Connect") {
+                if (checking) return@button
+                val token = key.text.toString().trim()
+                val name = model.text.toString().trim().removePrefix("models/")
+                if (token.isBlank()) {
+                    status.text = "Enter a key first."
+                    return@button
+                }
+                val old = Brain.session
+                key.text.clear()
+                checking = true
+                status.text = "Testing Gemini…"
+                Thread {
+                        val result = runCatching { Gemini.verify(token, name) }
+                        runOnUiThread {
+                            checking = false
+                            if (isDestroyed || isFinishing || old !== Brain.session)
+                                return@runOnUiThread
+                            result
+                                .onSuccess {
+                                    Brain.session = Brain.Session(token, model = it)
+                                    chat.clear()
+                                    if (page == 8) render(8) else if (page == 0) render(0)
+                                    toast("Gemini connected • $it")
+                                }
+                                .onFailure {
+                                    val why =
+                                        when (it) {
+                                            is IllegalArgumentException ->
+                                                "Check your key or model ID."
+                                            is IllegalStateException ->
+                                                it.message ?: "Gemini did not respond."
+                                            else ->
+                                                "Connection failed. Check your internet and retry."
+                                        }
+                                    status.text = why
+                                    toast(why)
+                                }
+                        }
+                    }
+                    .start()
+            }
+            button("Voice & language settings") { render(2) }
+            return
+        }
+        label(
+            if (Brain.session.endpoint.isEmpty()) "Connected • " + Brain.session.model
+            else "Private server • configured",
+            15,
+            blue,
+        )
+        label(
+            tr(
+                "Type in English, Telugu or Hindi.",
+                "తెలుగులో లేదా ఇంగ్లీషులో అడగండి.",
+                "हिन्दी या अंग्रेज़ी में पूछें।",
+            ),
+            15,
+            muted,
+        )
+        val field =
+            EditText(this).apply {
+                hint = tr("Ask Chanakya…", "చాణక్యని అడగండి…", "चाणक्य से पूछें…")
+                isSaveEnabled = false
+                maxLines = 5
+                filters = arrayOf(android.text.InputFilter.LengthFilter(3000))
+                body.addView(this)
+            }
+        fun send(message: String) {
+            val q = message.trim()
+            if (busyChat || q.isBlank()) return
+            val active = Brain.session
+            val id = ++chatId
+            busyChat = true
+            render(8)
+            Thread {
+                    val answer =
+                        runCatching {
+                                Brain.ask(
+                                    q,
+                                    prefs.getString("language", "en-IN") ?: "en-IN",
+                                    prefs.getString("relationship", "Friend") ?: "Friend",
+                                )
+                            }
+                            .getOrDefault("No response. Check your connection.")
+                    runOnUiThread {
+                        if (id != chatId) return@runOnUiThread
+                        busyChat = false
+                        if (!isDestroyed && active === Brain.session) {
+                            chat.add(q to answer)
+                            if (chat.size > 6) chat.removeAt(0)
+                            if (page == 8) render(8)
+                        }
+                    }
+                }
+                .start()
+        }
+        body.addView(
+            row(
+                tile(if (busyChat) "Thinking…" else "Send", true) { send(field.text.toString()) },
+                tile("Voice") { voice(true) },
+            )
+        )
+        if (chat.isEmpty() && !busyChat)
+            button("Try • తెలుగు") { send("నమస్కారం చాణక్య! నువ్వు నాకు ఎలా సహాయం చేయగలవు?") }
+        chat.asReversed().forEach { (q, a) ->
+            label(q, 16, blue)
+            label(a, 17).setTextIsSelectable(true)
+        }
+        fun reset() {
+            chatId++
+            busyChat = false
+            chat.clear()
+            Thread { Brain.clear() }.start()
+            render(8)
+        }
+        button("Clear conversation") { reset() }
+        button("Disconnect") {
+            Brain.session = Brain.Session()
+            reset()
         }
     }
 }

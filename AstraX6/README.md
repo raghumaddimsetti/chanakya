@@ -1,4 +1,7 @@
-# Chanakya Astra X 0.10 • Android source
+# Chanakya Astra X 0.11 • Android source
+ 
+Home → Connect Gemini → Open Google AI Studio. Enter a personal key in the app only. Leave model ID blank to prefer an available stable Flash Lite model or enter a supported Gemini model. Test & Connect sends a small test request. After verification use Gemini Chat, Telugu example, voice or Vision. Keys stay in process memory. Reconnect after process exit. Home → Calculator supports two numbers or percentages offline. No provider keys are bundled.
+
 
 Open this folder (the one containing settings.gradle.kts) in Android Studio. Install Android SDK 35, use JDK 17 and sync with Gradle 8.9. Initial sync needs internet access. On Windows run `gradlew.bat :app:assembleDebug` or on macOS/Linux run `./gradlew :app:assembleDebug`. The debug APK is built under app/build/outputs/apk/debug. This download contains source, not an APK. No personal keys, AI weights or custom wake models are bundled.
 
