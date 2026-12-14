@@ -66,7 +66,8 @@ def route(path, body):
 def application(env, start_response):
     def reply(status, data=None):
         start_response(status, [("Content-Type", "application/json"),
-                                ("Cache-Control", "no-store")])
+                                ("Cache-Control", "no-store"),
+                                ("X-Content-Type-Options", "nosniff")])
         return [json.dumps(data or {}).encode()]
 
     token = os.environ.get("ASTRA_TOKEN", "")
@@ -74,6 +75,10 @@ def application(env, start_response):
             env.get("HTTP_AUTHORIZATION", "").encode(), ("Bearer " + token).encode())):
         return reply("401 Unauthorized")
     path = env["PATH_INFO"]
+    if path == "/health" and env["REQUEST_METHOD"] == "GET":
+        return reply("200 OK", {"status": "running"})
+    if env.get("CONTENT_TYPE", "application/json").split(";")[0].strip().lower() != "application/json":
+        return reply("415 Unsupported Media Type")
     if env["REQUEST_METHOD"] != "POST" or path not in ("/ask", "/light", "/speech"):
         return reply("404 Not Found")
     with lock:
@@ -85,12 +90,20 @@ def application(env, start_response):
         recent.append(now)
     try:
         size = int(env.get("CONTENT_LENGTH") or 0)
-        if not 0 < size <= MAX:
+        if not 0 < size <= (MAX if path=="/ask" else 32768):
             return reply("413 Payload Too Large")
-        data = json.loads(env["wsgi.input"].read(size))
+        raw = env["wsgi.input"].read(size)
+        if len(raw) != size:
+            return reply("400 Bad Request")
+        data = json.loads(raw)
         if not isinstance(data, dict):
             raise ValueError()
     except (ValueError, RecursionError):
+        return reply("400 Bad Request")
+    if path == "/ask" and (
+            not isinstance(data.get("contents"), list)
+            or len(data["contents"]) > 32
+            or not isinstance(data.get("systemInstruction"), dict)):
         return reply("400 Bad Request")
     try:
         result = route(path, data)

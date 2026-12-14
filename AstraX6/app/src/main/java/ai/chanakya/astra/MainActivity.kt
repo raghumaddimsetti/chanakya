@@ -77,7 +77,7 @@ class MainActivity : Activity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     if (intent.action == "astra.life") render(9)
-    if (intent.action == "astra.review") setIntent(intent)
+    if (intent.action in listOf("astra.review", "astra.caller")) setIntent(intent)
   }
 
   override fun onSaveInstanceState(out: Bundle) {
@@ -90,6 +90,10 @@ class MainActivity : Activity() {
 
   override fun onResume() {
     super.onResume()
+    if (intent.action == "astra.caller") {
+      intent.action = null
+      if (prefs.getBoolean("caller5", false)) callerGate()
+    }
     VoiceService.caption = { info("Chanakya", it) }
     VoiceService.review = { action -> reviewAction(action) }
     if (intent.action == "astra.review") {
@@ -258,7 +262,7 @@ class MainActivity : Activity() {
     }
     root.addView(bar, -1, -2)
     setContentView(root)
-    label("C H A N A K Y A     /     A S T R A   X    4.0", 12, blue, true)
+    label("C H A N A K Y A     /     A S T R A   X    5.0", 12, blue, true)
     when (page) {
       0 -> home()
       1 -> today()
@@ -277,6 +281,8 @@ class MainActivity : Activity() {
       14 -> missions()
       15 -> memoryHub()
       16 -> desk()
+      17 -> hub5()
+      18 -> civil()
     }
   }
 
@@ -359,6 +365,13 @@ class MainActivity : Activity() {
             tile("Vision") { render(3) },
             tile("Guardian") { guardian() },
             tile("All tools") { render(11) }))
+    button(
+        tr(
+            "My day   •   Voice, revision & projects",
+            "నా రోజు   •   వాయిస్, రివిజన్, ప్రాజెక్టులు",
+            "मेरा दिन   •   आवाज़ और पढ़ाई")) {
+          render(17)
+        }
     button("Smart Desk   •   Calls, messages & modes") { render(16) }
     if (prefs.getBoolean("suggestions", false)) {
       val count =
@@ -404,7 +417,7 @@ class MainActivity : Activity() {
                 (if (now) "Speak without a wake word. " else "Say Chanakya to begin. ") +
                 (if (now) "Follow-ups stay active for 90 seconds. "
                 else
-                    "Standby stays on after you leave the app. One request per wake-up. Battery use increases. Voice stops at 5% battery when unplugged. Locked mode only answers time, date and arithmetic. ") +
+                    "Standby stays on after you leave the app. Follow-up mode, if enabled, listens for another request for 15 seconds after replies. Battery use increases. Voice stops at 5% battery when unplugged. Locked mode only answers time, date and arithmetic. ") +
                 "With AI configured, unmatched requests while unlocked go to Gemini. Stop from the notification.")
         .setPositiveButton("Continue") { _, _ ->
           val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
@@ -1026,13 +1039,15 @@ class MainActivity : Activity() {
 
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     super.onActivityResult(requestCode, resultCode, data)
-    if (requestCode in 132..135) {
+    if (requestCode in 132..137) {
       if (resultCode == RESULT_OK)
           when (requestCode) {
             132 -> data?.data?.let { lookup(it) }
             133 -> notifications()
             134 -> data?.data?.let { readFile(it) }
             135 -> people()
+            136 -> briefing()
+            137 -> caller()
           }
       return
     }
@@ -1205,6 +1220,7 @@ class MainActivity : Activity() {
   private var missed = setOf<Int>()
 
   private fun study() {
+    button("UPSC • statements & weak topics") { render(18) }
     label("GURU   /   CSAT • 10,004 number drills", 14, blue)
     label(tr("Aptitude practice", "ఆప్టిట్యూడ్ అభ్యాసం", "योग्यता अभ्यास"), 26)
     if (queue.isEmpty() || cursor >= queue.size) {
@@ -2274,6 +2290,8 @@ class MainActivity : Activity() {
                               .getOrDefault("Storage unavailable"))
                     }
                 7 -> render(8)
+                8 -> Advanced.unlock(this, 136)
+                9 -> sprint()
               }
             }
             .setNegativeButton("Close", null)
@@ -2525,7 +2543,15 @@ class MainActivity : Activity() {
     }
   }
 
-  private val phoneDesk by lazy { PhoneDesk(this) { sender, sms -> historyMenu(sender, sms) } }
+  private val phoneDesk by lazy {
+    PhoneDesk(this) { sender, sms, id ->
+      if (sms)
+          choose(sender, listOf("Inspect this SMS locally", "Contact options")) {
+            if (it == 0) inspectSms(id) else historyMenu(sender, true)
+          }
+      else historyMenu(sender, false)
+    }
+  }
 
   private fun phoneMenu() {
     AlertDialog.Builder(this)
@@ -2549,9 +2575,9 @@ class MainActivity : Activity() {
         .setMessage(
             "After device unlock, show up to 30 entries here. " +
                 (if (sms)
-                    "Only sender, time and read status are queried. Android's SMS permission is broader."
+                    "The list uses sender, time and read status. You may then inspect one selected SMS locally. Android grants wider access."
                 else "Only phone number, time and call type are queried.") +
-                " These records are not saved or sent to AI.")
+                " No automatic saving or AI sharing.")
         .setPositiveButton("Continue") { _, _ ->
           if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
               Advanced.unlock(this, code)
@@ -2622,6 +2648,7 @@ class MainActivity : Activity() {
   private var projectIndex = -1
 
   private fun projectList() {
+    button("Developer tools • GitHub & debugging") { developerMenu() }
     val db =
         try {
           JSONArray(Vault.get(this, "project_book") ?: "[]")
@@ -3198,7 +3225,8 @@ class MainActivity : Activity() {
     button("Active notifications by app") { notificationsGate() }
     label("Context", 22)
     button("Voice mode  •  " + ContextDesk.mode(this)) {
-      val modes = listOf("Normal", "Driving", "Meeting", "Night", "Study", "Saver", "Headset only")
+      val modes =
+          listOf("Auto", "Normal", "Driving", "Meeting", "Night", "Study", "Saver", "Headset only")
       choose("Assistant voice • Live sessions separate", modes) { mode(modes[it]) }
     }
     label("Voice session • " + VoiceService.usage(this), 14, muted)
@@ -3246,6 +3274,16 @@ class MainActivity : Activity() {
 
   private fun smart(a: Action.Smart) {
     when (a.kind) {
+      "Hub" -> render(17)
+      "Brief" -> Advanced.unlock(this, 136)
+      "Civil" -> render(18)
+      "Dev" -> developerMenu()
+      "Caller" -> callerGate()
+      "Local" -> offlineChat()
+      "Sprint" -> sprint()
+      "Emotion" -> moodConfirm(a.who.toInt())
+      "Memory" -> render(15)
+      "Live" -> render(10)
       "Location" -> locationGate()
       "Notifications" -> notificationsGate()
       "Camera" -> render(3)
@@ -3677,5 +3715,394 @@ class MainActivity : Activity() {
             false)
         .apply { setTitle("Tomorrow’s interview time") }
         .show()
+  }
+
+  private fun hub5() {
+    label(tr("My day", "నా రోజు", "मेरा दिन"), 28)
+    val today = java.time.LocalDate.now()
+    val due = tracked().count { (reviewState(it)?.due ?: Long.MAX_VALUE) <= today.toEpochDay() }
+    label(
+        today.dayOfWeek.toString() +
+            "   /   " +
+            ContextDesk.mode(this) +
+            "   •   " +
+            ContextDesk.level(this) +
+            "%",
+        14,
+        blue)
+    if (prefs.getBoolean("proactive5", false)) {
+      label(
+          when {
+            ContextDesk.save(this) -> "Power saver • prefer local commands"
+            due > 0 -> "$due reviews due • try a short revision round"
+            today.dayOfWeek.value >= 6 -> "Review your weekly mission"
+            else -> "Plan one focus session before opening another task"
+          },
+          17)
+    }
+    button("Unlock daily briefing") { Advanced.unlock(this, 136) }
+    body.addView(
+        row(
+            tile("UPSC") { render(18) },
+            tile("Focus") { sprint() },
+            tile("Projects") { developerMenu() }))
+    button("Daily reminders   •   Life Mode") { render(9) }
+    label("ASSISTANT", 14, blue)
+    body.addView(
+        row(
+            tile("Gemini Live") { render(10) },
+            tile("Offline") { offlineChat() },
+            tile("Memory") { render(15) }))
+    button("Phone   •   caller assistant") { callerGate() }
+    button("Selected SMS   •   local check") { phoneAccess(true) }
+    button("WhatsApp   •   analyze selected text") {
+      input("Paste only text you wish to review") { inspectText(it) }
+    }
+    button("Screen   •   ask about what you see") { screenMenu() }
+    button("Mood check") { render(13) }
+    label("PERSONAL SETTINGS", 14, blue)
+    fun toggle(key: String, name: String, detail: String) {
+      val on = prefs.getBoolean(key, false)
+      button(name + "   ·   " + if (on) "On" else "Off") {
+        choose(detail, listOf(if (on) "Disable" else "Enable")) {
+          prefs.edit().putBoolean(key, !on).apply()
+          if (key == "caller5" && !on && NoticeDesk.live == null) notificationsGate()
+          render(17)
+        }
+      }
+    }
+    toggle(
+        "follow5",
+        "Follow-up voice",
+        "After an unlocked standby answer, accept another command for up to 15 seconds without the wake word. Nearby speech can reach your configured AI. Say stop to end.")
+    toggle(
+        "caller5",
+        "Call notification shortcut",
+        "When notification access is enabled and your dialer posts a call alert, show a private shortcut to check it. No automatic answering or reading aloud. Enable notifications for Chanakya in Android settings.")
+    toggle(
+        "proactive5",
+        "Daily suggestions",
+        "Show a suggestion here based on revision dates, day and battery. No background tracking.")
+    val automatic = prefs.getString("scene", "Normal") == "Auto"
+    button("Auto mode   ·   " + if (automatic) "On" else "Off") {
+      choose(
+          "Uses Android car mode, silent or vibrate, active focus and local time. Silent and focus mute regular voice. No location tracking.",
+          listOf(if (automatic) "Return to Normal" else "Enable auto mode")) {
+            prefs.edit().putString("scene", if (automatic) "Normal" else "Auto").apply()
+            render(17)
+          }
+    }
+    label(
+        "Last voice AI answer • " +
+            if (VoiceService.lastAiMs < 0) "no sample"
+            else VoiceService.lastAiMs.toString() + " ms, excluding speech",
+        14,
+        muted)
+    label(
+        "Routing • " + if (ContextDesk.ms < 0) "no sample" else ContextDesk.ms.toString() + " ms",
+        14,
+        muted)
+    button("Permissions   •   Android settings") {
+      launchDesk(
+          Intent(
+              android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+              android.net.Uri.fromParts("package", packageName, null)))
+    }
+  }
+
+  private fun briefing() {
+    runCatching {
+          val tasks = JSONArray(Vault.get(this, "tasks") ?: "[]")
+          val data = missionData()
+          val next = data?.let { Studio.next(7, completeSet(it)) }
+          val goal =
+              if (next == null) "No pending mission step"
+              else data!!.getJSONArray("steps").getString(next)
+          val day = java.time.LocalDate.now().toEpochDay()
+          val due = tracked().filter { (reviewState(it)?.due ?: Long.MAX_VALUE) <= day }
+          val report = buildString {
+            appendLine(tr("Today", "ఈ రోజు", "आज") + " • " + java.time.LocalDate.now())
+            appendLine(tasks.length().toString() + " tasks  ·  " + due.size + " reviews due")
+            for (i in 0 until minOf(4, tasks.length())) appendLine(
+                "• " + tasks.optString(i).take(100))
+            appendLine("\nMission • " + goal)
+            appendLine(
+                "Routine times • " +
+                    Life.slots(this@MainActivity)
+                        .sorted()
+                        .joinToString { "%02d:%02d".format(it / 60, it % 60) }
+                        .ifBlank { "None set" })
+          }
+          choose(
+              report,
+              listOf(
+                  "Review due questions",
+                  "Start focus session",
+                  "My mission",
+                  "Forecast",
+                  "Open calendar")) {
+                when (it) {
+                  0 -> if (due.isEmpty()) render(18) else startRound(due.take(10))
+                  1 -> sprint()
+                  2 -> render(14)
+                  3 -> forecast()
+                  4 -> smart(Action.Smart("Calendar"))
+                }
+              }
+        }
+        .onFailure { toast("Could not read the private briefing") }
+  }
+
+  private fun sprint() {
+    choose(
+        "Start a 25-minute focus timer in Chanakya and open revision?",
+        listOf("Start • weakest topic first")) {
+          prefs.edit().putLong("focusEnd", System.currentTimeMillis() + 1500000).apply()
+          render(18)
+          question5(weakest())
+        }
+  }
+
+  private fun weakest() = CompanionV5.quiz.indices.maxByOrNull { prefs.getInt("miss5$it", 0) } ?: 0
+
+  private fun civil() {
+    label("Civil services", 26)
+    label("UPSC   /   Group 1     •     Statement practice", 15, blue)
+    val left = (prefs.getLong("focusEnd", 0) - System.currentTimeMillis()) / 60000
+    if (left >= 0)
+        button("Focus • " + (left + 1) + " min left   /   End") {
+          prefs.edit().remove("focusEnd").apply()
+          render(18)
+        }
+    label(
+        "Extreme words are clues. Test the statement for a counterexample before eliminating an option.",
+        16)
+    button("Analyze options   •   offline") {
+      input("Paste question or options") { s ->
+        val cues = CompanionV5.cues(s)
+        info(
+            "Scope check",
+            if (cues.isEmpty()) "No matching scope words. Compare conditions and exceptions."
+            else
+                cues.joinToString() +
+                    "\n\nFind one exception to each universal claim. Check definitions and dates before selecting an answer.")
+      }
+    }
+    button("Previous paper   •   analyze selected question") {
+      coach(
+          "UPSC mentor",
+          "Analyze this past-paper question in Telugu. Check statements individually. Explain extreme words and elimination traps. Give the answer only if confident. Never invent an official key.")
+    }
+    button("Revise weakest question") { question5(weakest()) }
+    val q = CompanionV5.quiz
+    val offset = (java.time.LocalDate.now().toEpochDay() % q.size).toInt()
+    button("Today’s question") { question5(offset) }
+    label("ORIGINAL PRACTICE   /   Mistakes to revisit", 14, blue)
+    q.forEachIndexed { i, t ->
+      button((i + 1).toString() + "   " + t.first + "   ·   " + prefs.getInt("miss5$i", 0)) {
+        question5(i)
+      }
+    }
+  }
+
+  private fun question5(i: Int) {
+    val t = CompanionV5.quiz[i]
+    choose(t.first + "\n\n" + t.second, listOf("True", "False")) { index ->
+      val ok = (index == 0) == t.third.startsWith("True")
+      val key = "miss5$i"
+      prefs.edit().putInt(key, maxOf(0, prefs.getInt(key, 0) + if (ok) -1 else 1)).apply()
+      render(18)
+      choose(
+          (if (ok) "Correct" else "Review this") + "\n" + t.third,
+          listOf("Next question", "Finish")) {
+            if (it == 0) question5((i + 1) % CompanionV5.quiz.size)
+          }
+    }
+  }
+
+  private fun inspectSms(id: Long) {
+    if (id < 0) return
+    Thread {
+          val raw =
+              runCatching {
+                    val uri =
+                        android.content.ContentUris.withAppendedId(
+                            android.provider.Telephony.Sms.Inbox.CONTENT_URI, id)
+                    contentResolver.query(uri, arrayOf("body"), null, null, null)?.use {
+                      if (it.moveToFirst()) it.getString(0)?.take(4000) else null
+                    }
+                  }
+                  .getOrNull()
+          runOnUiThread {
+            if (hasWindowFocus()) {
+              if (raw == null) phoneDesk.fallback(true) else inspectText(raw)
+            }
+          }
+        }
+        .start()
+  }
+
+  private fun inspectText(raw: String) {
+    if (Smart.sensitive(raw))
+        return info(
+            "Private message",
+            "Possible code or long number. View in the original app. Nothing shared.")
+    choose(
+        Guardian.assess(raw) + "\n\n" + raw, listOf("Review AI sharing options", "Open Messages")) {
+          if (it == 0) messageTools(raw, null) else phoneDesk.open(true)
+        }
+  }
+
+  private fun callerGate() {
+    if (NoticeDesk.live == null) notificationsGate()
+    else
+        choose(
+            "Read the current call notification title from your default dialer once, on this screen only?",
+            listOf("Unlock and check")) {
+              Advanced.unlock(this, 137)
+            }
+  }
+
+  private fun caller() {
+    val name = runCatching { NoticeDesk.live?.currentCall() }.getOrNull()
+    if (name.isNullOrBlank())
+        return info("Phone", "No visible call notification from the default dialer.")
+    choose(
+        "Phone notification • unverified\n" + name,
+        listOf("Open Phone", "Remind me to call back", "Prepare an SMS")) {
+          when (it) {
+            0 -> launchDesk(Intent(Intent.ACTION_DIAL))
+            1 -> plan("Return call")
+            2 -> person(Action.Smart("SMS"))
+          }
+        }
+  }
+
+  private fun offlineChat(context: String = "") {
+    if (!OnDevice.installed(this))
+        return choose(
+            "A compatible local model is required. Import a model in All tools.",
+            listOf("All tools")) {
+              render(11)
+            }
+    input("Offline conversation • stays on device") { q ->
+      val prompt = CompanionV5.history(context, q)
+      val dialog =
+          AlertDialog.Builder(this)
+              .setTitle("Offline")
+              .setMessage("Thinking…")
+              .setNegativeButton("End", null)
+              .show()
+      privateDialog = dialog
+      Thread {
+            val answer = runCatching { OnDevice.ask(this, prompt) }.getOrNull()
+            runOnUiThread {
+              if (dialog.isShowing) {
+                dialog.dismiss()
+                if (answer == null) toast("Model unavailable")
+                else
+                    choose(answer, listOf("Follow up", "End")) {
+                      if (it == 0) offlineChat(q + "\n" + answer)
+                    }
+              }
+            }
+          }
+          .start()
+    }
+  }
+
+  private fun developerMenu() {
+    choose(
+        "Project developer",
+        listOf(
+            "Project Studio • tasks, code & ZIP",
+            "Debug selected code",
+            "Design file structure",
+            "Inspect a public GitHub repository",
+            "Open Chanakya source")) {
+          when (it) {
+            0 -> render(12)
+            1 ->
+                coach(
+                    "Debug • remove secrets first",
+                    "Read the error and snippet. Explain the likely cause, smallest correction and a regression test. Don't claim execution.")
+            2 ->
+                coach(
+                    "Project architecture",
+                    "Create a concrete directory tree, module responsibilities, setup and test plan for the requested project.")
+            3 ->
+                input("Public GitHub owner/repository") { v ->
+                  val repo = CompanionV5.repo(v) ?: return@input toast("Enter owner/repository")
+                  Thread {
+                        val result =
+                            runCatching {
+                                  val c =
+                                      java.net
+                                          .URL("https://api.github.com/repos/" + repo + "/contents")
+                                          .openConnection() as javax.net.ssl.HttpsURLConnection
+                                  try {
+                                    c.instanceFollowRedirects = false
+                                    c.connectTimeout = 6000
+                                    c.readTimeout = 9000
+                                    c.setRequestProperty("User-Agent", "ChanakyaAndroid")
+                                    val rows =
+                                        JSONArray(
+                                            c.inputStream.bufferedReader().use { r ->
+                                              val b = CharArray(8192)
+                                              val out = StringBuilder()
+                                              while (true) {
+                                                val n = r.read(b)
+                                                if (n < 0) break
+                                                check(out.length + n <= 1500000)
+                                                out.append(b, 0, n)
+                                              }
+                                              out.toString()
+                                            })
+                                    (0 until minOf(60, rows.length())).joinToString("\n") {
+                                      val o = rows.getJSONObject(it)
+                                      (if (o.optString("type") == "dir") "▸ " else "  ") +
+                                          o.getString("name").take(100)
+                                    }
+                                  } finally {
+                                    c.disconnect()
+                                  }
+                                }
+                                .getOrNull()
+                        runOnUiThread {
+                          if (hasWindowFocus()) {
+                            if (result == null)
+                                toast("Public repository unavailable or request limit reached")
+                            else
+                                choose(
+                                    repo + "\n" + result,
+                                    listOf("Open on GitHub", "Save as local project")) {
+                                      if (it == 0) web("https://github.com/" + repo)
+                                      else
+                                          runCatching {
+                                                val db =
+                                                    JSONArray(
+                                                        Vault.get(this, "project_book") ?: "[]")
+                                                db.put(
+                                                    org.json
+                                                        .JSONObject()
+                                                        .put("name", repo)
+                                                        .put("notes", result)
+                                                        .put("steps", JSONArray()))
+                                                Vault.put(this, "project_book", db.toString())
+                                              }
+                                              .onSuccess {
+                                                projectIndex = -1
+                                                render(12)
+                                              }
+                                              .onFailure { toast("Save failed") }
+                                    }
+                          }
+                        }
+                      }
+                      .start()
+                }
+            4 -> web("https://github.com/raghumaddimsetti/chanakya/tree/hands-free-2-1/AstraX6")
+          }
+        }
   }
 }

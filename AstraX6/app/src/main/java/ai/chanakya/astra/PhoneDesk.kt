@@ -7,8 +7,8 @@ import android.provider.Telephony.Sms
 import android.widget.Toast
 import java.util.Date
 
-class PhoneDesk(private val host: Activity, val select: (String, Boolean) -> Unit) {
-  data class Entry(val sender: String, val time: Long, val kind: String)
+class PhoneDesk(private val host: Activity, val select: (String, Boolean, Long) -> Unit) {
+  data class Entry(val sender: String, val time: Long, val kind: String, val id: Long)
 
   private var dialog: AlertDialog? = null
   private var generation = 0
@@ -52,7 +52,7 @@ class PhoneDesk(private val host: Activity, val select: (String, Boolean) -> Uni
   private fun read(sms: Boolean): List<Entry> {
     val uri = if (sms) Sms.Inbox.CONTENT_URI else Calls.CONTENT_URI
     val cols =
-        if (sms) arrayOf(Sms.ADDRESS, Sms.DATE, Sms.READ)
+        if (sms) arrayOf(Sms.ADDRESS, Sms.DATE, Sms.READ, "_id")
         else arrayOf(Calls.NUMBER, Calls.DATE, Calls.TYPE)
     val entries = mutableListOf<Entry>()
     requireNotNull(host.contentResolver.query(uri, cols, null, null, "date DESC")).use { cursor ->
@@ -69,7 +69,12 @@ class PhoneDesk(private val host: Activity, val select: (String, Boolean) -> Uni
                   Calls.REJECTED_TYPE -> "Rejected"
                   else -> "Other"
                 }
-        entries.add(Entry(cursor.getString(0)?.take(60) ?: "Unknown", cursor.getLong(1), kind))
+        entries.add(
+            Entry(
+                cursor.getString(0)?.take(60) ?: "Unknown",
+                cursor.getLong(1),
+                kind,
+                if (sms) cursor.getLong(3) else -1L))
       }
     }
     return entries
@@ -107,7 +112,7 @@ class PhoneDesk(private val host: Activity, val select: (String, Boolean) -> Uni
                                 java.text.DateFormat.getDateTimeInstance(2, 3).format(Date(it.time))
                           }
                           .toTypedArray()) { _, i ->
-                        select(rows[i].sender, sms)
+                        select(rows[i].sender, sms, rows[i].id)
                       }
               dialog =
                   builder

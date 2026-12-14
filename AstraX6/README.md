@@ -1,3 +1,23 @@
+# Chanakya Astra X 5.0 • personal Android test release
+
+Install over the supplied 4.0 Smart Desk APK. Both builds share a package name and signing certificate. Do not uninstall 4.0 first. Older releases use separate app storage. The test signing key and personal service credentials are excluded from source.
+
+## Phone walkthrough
+
+- Home → My day → Unlock daily briefing shows saved tasks, next mission step, reviews due and routine times. Daily reminders offers a private briefing and UPSC sprint as scheduled steps. Notifications open Life Mode for review. Turn on Daily suggestions for local hints in My day.
+- Say “daily briefing”, “study sprint”, “I feel tired”, “project developer”, “screen help” or “offline chat”. Smart Desk accepts typed commands. Mood suggestions require confirmation. Existing Memory controls let you explicitly curate persistent context for Gemini. Conversation history is session-only.
+- Enable Follow-up voice in My day if nearby audio is safe to share. Regular standby can accept another command for up to 15 seconds after replies. Silence or recognition errors may end the window early. Use the notification Interrupt control during regular speech. For conversational audio use Gemini Live with a configured compatible account. Check the notification Stop control and lock-screen limits before relying on standby.
+- Auto mode uses car UI mode, silenced ringer, focus timer and clock as cues. It cannot establish travel or actual meetings. No automatic driving interaction is started. Measure latency and power on your own handset. Timing indicators measure routing or complete answer generation, excluding voice capture and playback.
+- Call shortcuts require Android notification access, notification permission and the optional switch. Only a current default-dialer call notification title is shown after consent and unlock. Caller identity is unverified. Use Phone to answer. No automatic speech or answering. Disable access in Android settings to revoke it.
+- SMS access is optional and can be restricted. Pick one entry to inspect locally. The sensitive-text filter may block legitimate messages or miss private details. Remove private data before approving AI sharing. Paste a selected WhatsApp message manually. Always review recipients in the sending app.
+- Civil services has six original statement exercises, a local scope-word check, mistake tracking, a rotating daily question and optional AI analysis of pasted past-paper questions. Focus sets a timer and selects a weak question. No official paper collection is bundled.
+- Projects → Developer tools can inspect public GitHub root listings and save names locally. It cannot push, compile or run downloaded code. Use the existing Studio for drafts and ZIP export. Offline conversation requires a compatible imported model and uses a short excerpt from the last turn.
+- The optional single-user relay includes a health route and input checks. No hosted service, account recovery or multi-user login is included. No API key is bundled. Device testing, live API verification, accessibility review and production security review remain outstanding.
+
+Build with Android Studio and SDK 35. Standalone Kotlin test mains are under tests. Run python -B -m unittest in server for relay tests.
+
+## Previous version notes
+
 # Chanakya Astra X 4.0 • Smart Desk Android test build
 
 Install alongside 3.0. This build has a different application ID (ai.chanakya.astra.smartdesk) and a test signature. No existing data, contacts or settings migrate. Stop the older microphone service before testing. Keep the old app for its data. Configure your own signing key for distribution.

@@ -33,3 +33,22 @@ class Relay(unittest.TestCase):
     def test_speech(self, post):
         app.route("/speech", {"language": "te-IN", "text": "నమస్కారం"})
         self.assertEqual(post.call_args.args[2]["voice"]["name"], "te-IN-demo")
+
+class RelayRecovery(unittest.TestCase):
+    @patch.dict(os.environ, {"ASTRA_TOKEN": "x" * 48})
+    def test_health_and_bad_inputs(self):
+        def request(**changes):
+            env = dict(PATH_INFO="/health", REQUEST_METHOD="GET",
+                       HTTP_AUTHORIZATION="Bearer " + "x"*48)
+            env.update(changes)
+            status = []
+            app.application(env, lambda code, headers: status.append(code))
+            return status[0][:3]
+        self.assertEqual(request(), "200")
+        self.assertEqual(request(HTTP_AUTHORIZATION=""), "401")
+        self.assertEqual(request(PATH_INFO="/ask", REQUEST_METHOD="POST",
+                                  CONTENT_TYPE="text/plain"), "415")
+        self.assertEqual(request(PATH_INFO="/light", REQUEST_METHOD="POST",
+                                  CONTENT_LENGTH="50000"), "413")
+        self.assertEqual(request(PATH_INFO="/ask", REQUEST_METHOD="POST",
+                                  CONTENT_LENGTH="9", **{"wsgi.input": io.BytesIO(b"{}")}), "400")

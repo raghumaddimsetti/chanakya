@@ -52,6 +52,9 @@ object Smart {
           RegexOption.IGNORE_CASE)
 
   fun parse(raw: String): Action.Smart? {
+    CompanionV5.route(raw)?.let {
+      return it
+    }
     val s = Routines.key(raw)
     commands[s]?.let {
       return Action.Smart(it)

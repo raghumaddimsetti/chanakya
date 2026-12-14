@@ -9,6 +9,6 @@ fun main(){
     check(Life.next(1439,now).dayOfMonth==31)
     check(runCatching{Life.next(1440,now)}.isFailure)
     check(runCatching{Life.next(-1,now)}.isFailure)
-    check(Life.actions.distinct().size==8)
+    check(Life.actions.distinct().size==10)
     println("6 scheduling checks passed")
 }

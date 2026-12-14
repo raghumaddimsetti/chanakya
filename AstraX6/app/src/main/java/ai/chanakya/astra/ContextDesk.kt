@@ -24,6 +24,59 @@ class NoticeDesk : NotificationListenerService() {
     super.onDestroy()
   }
 
+  override fun onNotificationPosted(s: android.service.notification.StatusBarNotification) {
+    if (s.notification.category != android.app.Notification.CATEGORY_CALL ||
+        !getSharedPreferences("settings", 0).getBoolean("caller5", false))
+        return
+    runCatching {
+      if (s.packageName !=
+          getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage)
+          return
+      val manager = getSystemService(android.app.NotificationManager::class.java)
+      if (!manager.areNotificationsEnabled()) return
+      manager.createNotificationChannel(
+          android.app.NotificationChannel(
+              "calls5", "Call assistance", android.app.NotificationManager.IMPORTANCE_LOW))
+      val i =
+          android.content
+              .Intent(this, MainActivity::class.java)
+              .setAction("astra.caller")
+              .addFlags(
+                  android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                      android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      val tap =
+          android.app.PendingIntent.getActivity(
+              this, 805, i, android.app.PendingIntent.FLAG_IMMUTABLE)
+      manager.notify(
+          8050,
+          android.app.Notification.Builder(this, "calls5")
+              .setSmallIcon(android.R.drawable.ic_menu_call)
+              .setContentTitle("Call assistance")
+              .setContentText("Unlock to review Phone options")
+              .setVisibility(android.app.Notification.VISIBILITY_SECRET)
+              .setOnlyAlertOnce(true)
+              .setTimeoutAfter(45000)
+              .setAutoCancel(true)
+              .setContentIntent(tap)
+              .build())
+    }
+  }
+
+  fun currentCall(): String? {
+    val dialer =
+        getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage
+            ?: return null
+    val call =
+        activeNotifications.firstOrNull {
+          it.packageName == dialer &&
+              it.notification.category == android.app.Notification.CATEGORY_CALL
+        } ?: return null
+    return call.notification.extras
+        .getCharSequence(android.app.Notification.EXTRA_TITLE)
+        ?.toString()
+        ?.take(80)
+  }
+
   fun summary() =
       activeNotifications
           .filter {
@@ -41,7 +94,21 @@ class NoticeDesk : NotificationListenerService() {
 object ContextDesk {
   @Volatile var ms = -1L
 
-  fun mode(c: Context) = c.getSharedPreferences("settings", 0).getString("scene", "Normal")
+  fun mode(c: Context): String {
+    val prefs = c.getSharedPreferences("settings", 0)
+    val selected = prefs.getString("scene", "Normal") ?: "Normal"
+    if (selected != "Auto") return selected
+    val car =
+        c.getSystemService(android.app.UiModeManager::class.java).currentModeType ==
+            android.content.res.Configuration.UI_MODE_TYPE_CAR
+    val quiet =
+        c.getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_NORMAL
+    return CompanionV5.scene(
+        car,
+        quiet,
+        prefs.getLong("focusEnd", 0) > System.currentTimeMillis(),
+        java.time.LocalTime.now().hour)
+  }
 
   fun level(c: Context) =
       c.getSystemService(BatteryManager::class.java)

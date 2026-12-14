@@ -7,7 +7,7 @@ python -B -m unittest
 gunicorn --bind 127.0.0.1:8000 --workers 1 --threads 4 --timeout 40 app:application
 ```
 
-Expose only the three POST routes via HTTPS. Apply request limits at the proxy, strip untrusted headers, provide Content-Length, limit the body to 6 MiB, and disable logging of headers and bodies. The built-in limit is 20 authenticated requests per minute per process. This is an individual prototype with one shared bearer token. It has no multi-user identity service.
+Expose the three POST routes via HTTPS. An optional authenticated GET /health returns process status without contacting AI providers. Apply request limits at the proxy, strip untrusted headers, provide Content-Length, limit the body to 6 MiB, and disable logging of headers and bodies. The built-in limit is 20 authenticated requests per minute per process. This is an individual prototype with one shared bearer token. It has no multi-user identity service.
 
 Configure these environment variables privately on the server. Never put values in the repository.
 

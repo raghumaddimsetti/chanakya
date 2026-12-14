@@ -17,6 +17,8 @@ object Life {
             "Review progress",
             "Plan tomorrow",
             "Gemini chat",
+            "Private morning briefing",
+            "UPSC focus sprint",
         )
 
     fun next(minute: Int, now: ZonedDateTime): ZonedDateTime {

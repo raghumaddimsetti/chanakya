@@ -27,7 +27,9 @@ class VoiceService : Service(), RecognitionListener {
           Smart.parse(raw)
               ?: Routines.defaults[Routines.key(raw)]?.let { Action.Routine(it) }
               ?: Actions.parse(raw)
-              ?: Routines.find(raw, aliases(c))?.let { Action.Routine(it) }
+              ?: if (c.getSharedPreferences("vault", 0).contains("aliases"))
+                  Routines.find(raw, aliases(c))?.let { Action.Routine(it) }
+              else null
       ContextDesk.ms = SystemClock.elapsedRealtime() - start
       return action
     }
@@ -44,6 +46,7 @@ class VoiceService : Service(), RecognitionListener {
           "% (all apps)"
     }
 
+    @Volatile var lastAiMs = -1L
     var caption: ((String) -> Unit)? = null
 
     var phase = VoicePhase.OFF
@@ -113,6 +116,10 @@ class VoiceService : Service(), RecognitionListener {
       stopSelf()
       return START_NOT_STICKY
     }
+    if (i?.action == "INTERRUPT" && (!running || !speaking)) {
+      if (!running) stopSelf()
+      return START_NOT_STICKY
+    }
     if (running && i?.action == "INTERRUPT" && speaking) {
       player?.release()
       player = null
@@ -152,6 +159,16 @@ class VoiceService : Service(), RecognitionListener {
             .setContentIntent(
                 PendingIntent.getActivity(
                     this, 63, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .addAction(
+                Notification.Action.Builder(
+                        null,
+                        "Interrupt",
+                        PendingIntent.getService(
+                            this,
+                            77,
+                            Intent(this, VoiceService::class.java).setAction("INTERRUPT"),
+                            PendingIntent.FLAG_IMMUTABLE))
+                    .build())
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .setOngoing(true)
             .build(),
@@ -247,10 +264,19 @@ class VoiceService : Service(), RecognitionListener {
     return START_NOT_STICKY
   }
 
+  private fun afterSpeech() {
+    if (standby && awake) lastTurn = SystemClock.elapsedRealtime()
+    schedule(220)
+  }
+
+  private fun follow() =
+      getSharedPreferences("settings", 0).getBoolean("follow5", false) &&
+          !getSystemService(KeyguardManager::class.java).isDeviceLocked
+
   private fun resume() {
     handler.post {
       speaking = false
-      schedule(350)
+      afterSpeech()
     }
   }
 
@@ -323,6 +349,7 @@ class VoiceService : Service(), RecognitionListener {
       say(text)
       return
     }
+    if (standby && !follow()) awake = false
     val p = android.media.MediaPlayer()
     player = p
     speaking = true
@@ -333,7 +360,7 @@ class VoiceService : Service(), RecognitionListener {
       p.release()
       speaking = false
       if (running) {
-        if (failed) say(text) else schedule(350)
+        if (failed) say(text) else afterSpeech()
       }
     }
     try {
@@ -357,7 +384,7 @@ class VoiceService : Service(), RecognitionListener {
           (ContextDesk.mode(this) != "Headset only" || ContextDesk.headset(this))
 
   private fun say(s: String) {
-    if (standby && !waiting) awake = false
+    if (standby && !waiting && !follow()) awake = false
     waiting = false
     if (!audible()) {
       if (!(getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked)
@@ -433,12 +460,14 @@ class VoiceService : Service(), RecognitionListener {
     }
     lastTurn = SystemClock.elapsedRealtime()
     val locked = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
+    if (locked && standby) awake = false
     if (locked && !Offline.time(raw) && !Offline.date(raw) && Calculator.solve(raw) == null) {
       say(
           if (lang == "te-IN") "ముందు ఫోన్ అన్‌లాక్ చేయండి"
           else "Unlock your phone for that request.")
       return
     }
+
     val action = resolve(this, raw)
     if (action != null) {
       val ui = review
@@ -515,6 +544,7 @@ class VoiceService : Service(), RecognitionListener {
         getSharedPreferences("settings", 0).getString("relationship", "Friend") ?: "Friend"
     val session = Brain.session
     Thread {
+          val started = SystemClock.elapsedRealtime()
           val reply =
               try {
                 if (!ContextDesk.online(this)) {
@@ -524,6 +554,7 @@ class VoiceService : Service(), RecognitionListener {
               } catch (e: Exception) {
                 "AI connection unavailable. Please try again."
               }
+          lastAiMs = SystemClock.elapsedRealtime() - started
           val audio =
               if (session === Brain.session &&
                   !ContextDesk.save(this) &&
@@ -537,7 +568,10 @@ class VoiceService : Service(), RecognitionListener {
             thinking = false
             if (running) {
               lastTurn = SystemClock.elapsedRealtime()
-              if (session === Brain.session) speakReply(reply, audio) else schedule(350)
+              if (getSystemService(KeyguardManager::class.java).isDeviceLocked) {
+                awake = false
+                schedule(350)
+              } else if (session === Brain.session) speakReply(reply, audio) else schedule(350)
             }
           }
         }
