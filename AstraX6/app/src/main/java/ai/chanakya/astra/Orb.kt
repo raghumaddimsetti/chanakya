@@ -75,12 +75,27 @@ class Orb(context: Context) : View(context) {
             }
             c.drawPath(line, ink)
         }
+        ink.color = 0xffffcf80.toInt()
+        ink.alpha = 190
+        c.save()
+        c.rotate(t * 5.73f)
+        c.drawCircle(0f, 0f, 99f, ink)
+        repeat(24) {
+            c.drawLine(0f, 93f, 0f, if (it % 3 == 0) 107f else 100f, ink)
+            c.rotate(15f)
+        }
+        c.restore()
         ink.alpha = 255
         ink.strokeCap = Paint.Cap.ROUND
         ink.strokeWidth = 4f
         ink.color = Color.WHITE
         for (i in -3..3) {
-            val amp = if (phase == VoicePhase.SPEAKING || phase == VoicePhase.LISTENING) 9f else 2f
+            val amp =
+                when (phase) {
+                    VoicePhase.LISTENING -> 2f + 12f * VoiceService.level
+                    VoicePhase.SPEAKING -> 9f
+                    else -> 2f
+                }
             val h = 4f + (3 - abs(i)) * 4 + amp * (1 + sin(t * 4 + i * 2))
             c.drawLine(i * 8f, -h, i * 8f, h, ink)
         }

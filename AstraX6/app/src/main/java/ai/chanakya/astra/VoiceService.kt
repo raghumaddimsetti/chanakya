@@ -9,10 +9,26 @@ import java.util.Locale
 
 class VoiceService : Service(), RecognitionListener {
     companion object {
+        fun aliases(c: android.content.Context): Map<String, Int> {
+            return runCatching {
+                    val data = org.json.JSONObject(Vault.get(c, "aliases") ?: "{}")
+                    data
+                        .keys()
+                        .asSequence()
+                        .associateWith { data.getInt(it) }
+                        .filterValues { it in Routines.modes.indices }
+                }
+                .getOrDefault(emptyMap())
+        }
+
+        fun resolve(c: android.content.Context, raw: String): Action? =
+            Routines.find(raw, aliases(c))?.let { Action.Routine(it) } ?: Actions.parse(raw)
+
         var phase = VoicePhase.OFF
             private set
 
         var review: ((Action) -> Unit)? = null
+        var level = 0f
         var observer: ((VoicePhase) -> Unit)? = null
     }
 
@@ -38,6 +54,16 @@ class VoiceService : Service(), RecognitionListener {
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         if (i?.action == "STOP") {
             stopSelf()
+            return START_NOT_STICKY
+        }
+        if (running && i?.action == "INTERRUPT" && speaking) {
+            player?.release()
+            player = null
+            tts?.stop()
+            speaking = false
+            awake = true
+            lastTurn = SystemClock.elapsedRealtime()
+            schedule(200)
             return START_NOT_STICKY
         }
         if (running) return START_NOT_STICKY
@@ -265,7 +291,7 @@ class VoiceService : Service(), RecognitionListener {
             return
         }
         lastTurn = SystemClock.elapsedRealtime()
-        val action = Actions.parse(raw)
+        val action = resolve(this, raw)
         if (action != null) {
             val ui = review
             if (ui == null) {
@@ -336,7 +362,9 @@ class VoiceService : Service(), RecognitionListener {
 
     override fun onBeginningOfSpeech() {}
 
-    override fun onRmsChanged(v: Float) {}
+    override fun onRmsChanged(v: Float) {
+        level = (v / 10f).coerceIn(0f, 1f)
+    }
 
     override fun onBufferReceived(b: ByteArray?) {}
 

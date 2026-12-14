@@ -18,6 +18,8 @@ sealed class Action(val preview: String) {
     class Lamp(val on: Boolean) :
         Action(if (on) "Switch your configured light on" else "Switch your configured light off")
 
+    class Routine(val index: Int) : Action(Routines.modes[index])
+
     class Help(text: String) : Action(text)
 }
 
