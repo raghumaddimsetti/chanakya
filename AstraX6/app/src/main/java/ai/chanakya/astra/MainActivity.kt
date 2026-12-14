@@ -80,6 +80,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == "astra.life") render(9)
+        if(intent.action=="astra.review")setIntent(intent)
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -93,6 +94,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         VoiceService.review = { action -> reviewAction(action) }
+        if(intent.action=="astra.review"){
+            intent.action=null
+            VoiceService.takePending()?.let{reviewAction(it)}?:toast("Request expired.")
+        }
         val route = FloatingOrb.pending
         FloatingOrb.pending = null
         when (route) {
@@ -113,7 +118,7 @@ class MainActivity : Activity() {
         expenses.close()
         GeminiLive.observer = null
         VoiceService.observer = null
-        super.onStop()
+        training?.cancel();training=null;trainingDialog?.dismiss();super.onStop()
     }
 
     override fun onStart() {
@@ -227,7 +232,7 @@ class MainActivity : Activity() {
             row(*tabs.mapIndexed { i, s -> tile(s, i == page) { render(i) } }.toTypedArray())
         )
         setContentView(root)
-        label("C H A N A K Y A   /   ASTRA X   2.0", 13, blue, true)
+        label("C H A N A K Y A   /   ASTRA X   2.1", 13, blue, true)
         when (page) {
             0 -> home()
             1 -> today()
@@ -306,6 +311,7 @@ class MainActivity : Activity() {
             }
         }
         GeminiLive.observer?.invoke(GeminiLive.status)
+        button(tr("Hands-free • Say Chanakya","చాణక్య అని పిలవండి","चाणक्य बोलें")){wakeSetup()}
         body.addView(
             row(
                 tile(if (Brain.key.isBlank()) "Connect Gemini" else "Gemini Chat", true) {
@@ -365,7 +371,7 @@ class MainActivity : Activity() {
             .setMessage(
                 "On-device recognition uses your microphone until stopped. " +
                     (if (now) "Speak without a wake word. " else "Say Chanakya to begin. ") +
-                    "Follow-ups stay active for 90 seconds. With AI configured, unmatched requests go to Gemini. Stop with the mic button."
+                    (if(now)"Follow-ups stay active for 90 seconds. " else "Standby stays on after you leave the app. One request per wake-up. Battery use increases. Locked mode only answers time, date and arithmetic. ")+"With AI configured, unmatched requests while unlocked go to Gemini. Stop from the notification."
             )
             .setPositiveButton("Continue") { _, _ ->
                 val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
@@ -389,6 +395,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
         super.onRequestPermissionsResult(r, p, g)
+        if(r==96){if(g.firstOrNull()==PackageManager.PERMISSION_GRANTED)train() else toast("Microphone needed for training.");return}
         if (r == 71 || r == 72) {
             if (g.isNotEmpty() && g.all { it == PackageManager.PERMISSION_GRANTED })
                 requestLive(r == 72)
@@ -648,7 +655,7 @@ class MainActivity : Activity() {
         button("Personal goals & learning profile") { Advanced.unlock(this, 92) }
         button("Trusted contact") { Advanced.unlock(this, 91) }
         label("Voice", 20)
-        button("Start standby / stop active mic") { voice(false) }
+        button("Hands-free • Say Chanakya") { wakeSetup() }
         label("Optional Porcupine wake word • session only", 16, blue)
         label(
             "Select a trusted Android v3 Chanakya .ppn file, then enter a Picovoice key for activation. Start standby and wait for the greeting before speaking. Restart standby after changes.",
@@ -668,6 +675,7 @@ class MainActivity : Activity() {
         }
         button("Use standard recognition") {
             WakeEngine.access = ""
+            prefs.edit().putBoolean("personalWake",false).apply()
             toast("Restart standby for the change.")
         }
         button("Gemini • connect, test or chat") { render(8) }
@@ -1047,7 +1055,7 @@ class MainActivity : Activity() {
                             .setTitle("Activate Porcupine for this session")
                             .setView(field)
                             .setPositiveButton("Use") { _, _ ->
-                                WakeEngine.access = field.text.toString().trim()
+                                prefs.edit().putBoolean("personalWake",false).apply();WakeEngine.access = field.text.toString().trim()
                                 field.text.clear()
                             }
                             .setNegativeButton("Cancel", null)
@@ -2367,5 +2375,56 @@ class MainActivity : Activity() {
         if (data != null) i.putExtra("grant", data)
         runCatching { startForegroundService(i) }
             .onFailure { toast("Cannot start Live. Check permissions.") }
+    }
+    private var training:WakeMic?=null
+    private var trainingDialog:AlertDialog?=null
+    private fun wakeSetup(){
+        if(GeminiLive.status!="Idle"){toast("End Gemini Live before using standby.");return}
+        if(VoiceService.phase !in listOf(VoicePhase.OFF,VoicePhase.ERROR)){
+            AlertDialog.Builder(this).setTitle("Microphone is active").setMessage("Stop listening before changing your wake word.")
+                .setPositiveButton("Stop microphone"){_,_->stopService(Intent(this,VoiceService::class.java))}
+                .setNegativeButton("Keep listening",null).show()
+            return
+        }
+        val has=runCatching{WakeMic.load(this)!=null}.getOrDefault(false)
+        val current=if(prefs.getBoolean("personalWake",false))"Personal wake" else if(WakeEngine.access.isNotEmpty())"Porcupine" else "Standard"
+        val options=mutableListOf("Start standby • $current","Train my voice • 3 samples","Use standard speech recognition")
+        if(has){options.add("Use my trained wake word");options.add("Delete voice samples")}
+        AlertDialog.Builder(this).setTitle("Hands-free • Chanakya").setItems(options.toTypedArray()){_,i->
+            when(i){
+                0->voice(false)
+                1->if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)train() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),96)
+                2->{prefs.edit().putBoolean("personalWake",false).apply();WakeEngine.access="";voice(false)}
+                3->{prefs.edit().putBoolean("personalWake",true).apply();voice(false)}
+                4->AlertDialog.Builder(this).setTitle("Delete trained patterns?").setPositiveButton("Delete"){_,_->Vault.remove(this,WakeMic.storage);prefs.edit().putBoolean("personalWake",false).apply()}.setNegativeButton("Cancel",null).show()
+            }
+        }.setNegativeButton("Close",null).show()
+    }
+    private fun train(samples:List<Phrase> = emptyList()){
+        val count=samples.size+1
+        val dialog=AlertDialog.Builder(this).setTitle("Teach Chanakya • $count of 3")
+            .setMessage("In a quiet room, tap Record, say “Chanakya” once and pause. Only sound patterns are encrypted on this device. No audio is uploaded. This is not speaker authentication.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Record",null).show()
+        trainingDialog=dialog
+        dialog.setOnDismissListener{if(trainingDialog===dialog){training?.cancel();training=null}}
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+            it.isEnabled=false
+            dialog.setMessage("Say “Chanakya” now • ఇప్పుడు చాణక్య అని పిలవండి")
+            val mic=WakeMic()
+            training=mic
+            mic.record(null){sample->
+                if(!dialog.isShowing)return@record
+                dialog.dismiss()
+                if(sample==null || samples.any{PersonalWake.distance(it,sample)>.43}){
+                    toast("No clear match. Repeat at the same pace.")
+                    train(samples)
+                }else if(count<3)train(samples+listOf(sample))
+                else runCatching{WakeMic.save(this,samples+listOf(sample))}.onSuccess{
+                    prefs.edit().putBoolean("personalWake",true).apply()
+                    toast("Saved. Say Chanakya and wait for a reply before your question.")
+                    voice(false)
+                }.onFailure{toast("Could not save wake patterns.")}
+            }
+        }
     }
 }

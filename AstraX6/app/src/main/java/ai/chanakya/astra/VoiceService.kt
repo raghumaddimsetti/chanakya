@@ -28,6 +28,13 @@ class VoiceService : Service(), RecognitionListener {
             private set
 
         var review: ((Action) -> Unit)? = null
+        private var pending:Action?=null
+        private var validUntil=0L
+        fun takePending():Action?{
+            val value=pending
+            pending=null
+            return value.takeIf{SystemClock.elapsedRealtime()<validUntil}
+        }
         var level = 0f
         var observer: ((VoicePhase) -> Unit)? = null
     }
@@ -46,6 +53,11 @@ class VoiceService : Service(), RecognitionListener {
     private var speaking = false
     private var lang = "en-IN"
     private var thinking = false
+    private var templates:List<Phrase>?=null
+    private var wakeMic:WakeMic?=null
+    private var standby=false
+    private var waiting=false
+    private var lock:PowerManager.WakeLock?=null
     private var dedicated: WakeEngine? = null
     private var lastTurn = 0L
 
@@ -69,6 +81,7 @@ class VoiceService : Service(), RecognitionListener {
         if (running) return START_NOT_STICKY
         show(VoicePhase.STARTING)
         awake = i?.action == "TALK"
+        standby=!awake
         lastTurn = SystemClock.elapsedRealtime()
         val nm =
             getSystemService(NotificationManager::class.java)
@@ -91,7 +104,8 @@ class VoiceService : Service(), RecognitionListener {
             Notification.Builder(this, "voice")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle("Chanakya voice standby")
-                .setContentText("Experimental local recognition active")
+                .setContentText("On-device microphone active • Stop to turn off")
+                .setContentIntent(PendingIntent.getActivity(this,63,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE))
                 .addAction(Notification.Action.Builder(null, "Stop", stop).build())
                 .setOngoing(true)
                 .build(),
@@ -111,13 +125,21 @@ class VoiceService : Service(), RecognitionListener {
         }
         lang = getSharedPreferences("settings", 0).getString("language", "en-IN") ?: "en-IN"
         running = true
-        if (!awake && WakeEngine.access.isNotEmpty()) {
+        if(standby){
+            if(getSharedPreferences("settings",0).getBoolean("personalWake",false)){
+                templates=runCatching{WakeMic.load(this)}.getOrNull()
+                if(templates==null){show(VoicePhase.ERROR);stopSelf();return START_NOT_STICKY}
+            }
+            lock=(getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Chanakya:Standby").apply{setReferenceCounted(false);acquire()}
+        }
+        if (!awake && templates==null && WakeEngine.access.isNotEmpty()) {
             dedicated =
                 WakeEngine(
                     this,
                     {
                         awake = true
                         lastTurn = SystemClock.elapsedRealtime()
+                        waiting=true
                         say(
                             when (lang) {
                                 "te-IN" -> "చెప్పండి"
@@ -184,15 +206,39 @@ class VoiceService : Service(), RecognitionListener {
         }
     }
 
+    private val deadline=Runnable {
+        if(running && !thinking && !speaking){
+            if(standby)awake=false
+            runCatching{recognizer?.cancel()}
+            schedule(500)
+        }
+    }
     private fun listen() {
         if (!running || speaking || thinking) return
         try {
-            if (awake && SystemClock.elapsedRealtime() - lastTurn > 90000) awake = false
+            if (awake && SystemClock.elapsedRealtime() - lastTurn > (if(standby) 15000L else 90000L)) awake = false
             show(if (awake) VoicePhase.LISTENING else VoicePhase.STANDBY)
+            val enrolled=templates
+            if(!awake && enrolled!=null){
+                if(wakeMic!=null)return
+                val capture=WakeMic()
+                wakeMic=capture
+                capture.record(enrolled){match->
+                    wakeMic=null
+                    if(!running)return@record
+                    if(match==null){schedule(3000);return@record}
+                    awake=true
+                    waiting=true
+                    lastTurn=SystemClock.elapsedRealtime()
+                    say(when(lang){"te-IN"->"చెప్పండి";"hi-IN"->"बोलिए";else->"Yes?"})
+                }
+                return
+            }
             if (!awake && dedicated != null) {
                 dedicated?.start()
                 return
             }
+            handler.postDelayed(deadline,30000)
             recognizer?.startListening(
                 Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(
@@ -241,7 +287,13 @@ class VoiceService : Service(), RecognitionListener {
     }
 
     private fun say(s: String) {
+        if(standby && !waiting)awake=false
+        waiting=false
         if (!ready) {
+            runCatching{android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,60).also{tone->
+                tone.startTone(android.media.ToneGenerator.TONE_PROP_ACK,150)
+                Handler(Looper.getMainLooper()).postDelayed({tone.release()},300)
+            }}
             schedule(1000)
             return
         }
@@ -251,6 +303,8 @@ class VoiceService : Service(), RecognitionListener {
     }
 
     override fun onResults(b: Bundle?) {
+        handler.removeCallbacks(deadline)
+        if(!running || speaking || thinking)return
         var raw =
             b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
@@ -260,7 +314,7 @@ class VoiceService : Service(), RecognitionListener {
             schedule(800)
             return
         }
-        if (awake && SystemClock.elapsedRealtime() - lastTurn > 90000) awake = false
+        if (awake && SystemClock.elapsedRealtime() - lastTurn > (if(standby) 15000L else 90000L)) awake = false
         if (!awake) {
             val command = Commands.activation(raw)
             if (command == null) {
@@ -270,6 +324,7 @@ class VoiceService : Service(), RecognitionListener {
             awake = true
             lastTurn = SystemClock.elapsedRealtime()
             if (command.isBlank()) {
+                waiting=true
                 say(
                     when (lang) {
                         "te-IN" -> "చెప్పండి, వింటున్నాను"
@@ -281,6 +336,10 @@ class VoiceService : Service(), RecognitionListener {
             }
             raw = command
         }
+        if(awake){
+            val repeat=Commands.activation(raw)
+            if(repeat!=null && repeat.isNotEmpty())raw=repeat
+        }
         if (Commands.stop(raw)) {
             stopSelf()
             return
@@ -291,15 +350,32 @@ class VoiceService : Service(), RecognitionListener {
             return
         }
         lastTurn = SystemClock.elapsedRealtime()
+        val locked=(getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
+        if(locked && standby && !Offline.time(raw) && !Offline.date(raw) && Calculator.solve(raw)==null){
+            say(if(lang=="te-IN") "ముందు ఫోన్ అన్‌లాక్ చేయండి" else "Unlock your phone for that request.")
+            return
+        }
         val action = resolve(this, raw)
         if (action != null) {
             val ui = review
             if (ui == null) {
-                say("Open Chanakya and repeat the command to review it.")
+                val nm=getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                if(nm.areNotificationsEnabled()){
+                    pending=action
+                    validUntil=SystemClock.elapsedRealtime()+60000
+                    val launch=Intent(this,MainActivity::class.java).setAction("astra.review")
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    val tap=PendingIntent.getActivity(this,92,launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    nm.notify(92,Notification.Builder(this,"voice").setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                        .setContentTitle("Review voice request").setContentText("Tap within one minute to confirm or cancel.")
+                        .setContentIntent(tap).setTimeoutAfter(60000).setAutoCancel(true).setVisibility(Notification.VISIBILITY_SECRET).build())
+                    Handler(Looper.getMainLooper()).postDelayed({if(SystemClock.elapsedRealtime()>=validUntil)pending=null},60100)
+                    say(if(lang=="te-IN")"నిర్ధారించడానికి నోటిఫికేషన్ నొక్కండి" else "Tap the notification to review.")
+                }else say("Open Chanakya to confirm this action.")
                 return
             }
             ui(action)
-            stopSelf()
+            if(standby){awake=false;schedule(800)}else stopSelf()
             return
         }
         if (Offline.list(raw) || Offline.recall(raw)) {
@@ -348,6 +424,8 @@ class VoiceService : Service(), RecognitionListener {
     }
 
     override fun onError(e: Int) {
+        handler.removeCallbacks(deadline)
+        if(!running || speaking || thinking)return
         if (
             e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
                 e == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
@@ -355,7 +433,10 @@ class VoiceService : Service(), RecognitionListener {
         ) {
             show(VoicePhase.ERROR)
             stopSelf()
-        } else schedule(2000)
+        } else {
+            if(standby && awake && (e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT || e==SpeechRecognizer.ERROR_NO_MATCH || SystemClock.elapsedRealtime()-lastTurn>15000)) awake=false
+            schedule(if(e==SpeechRecognizer.ERROR_NO_MATCH || e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)350 else 2000)
+        }
     }
 
     override fun onReadyForSpeech(b: Bundle?) {}
@@ -378,6 +459,10 @@ class VoiceService : Service(), RecognitionListener {
         if (phase != VoicePhase.ERROR) show(VoicePhase.OFF)
         running = false
         handler.removeCallbacksAndMessages(null)
+        wakeMic?.cancel()
+        if(lock?.isHeld==true)lock?.release()
+        pending=null
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(92)
         dedicated?.release()
         recognizer?.destroy()
         player?.release()

@@ -1,4 +1,15 @@
-# Chanakya Astra X 2.0 • Android source
+# Chanakya Hands-Free 2.1 • experimental Android build
+
+This test build uses application ID ai.chanakya.astra.handsfree and installs separately from Astra X 2.0. Data and connections do not migrate. Stop the old app’s microphone before testing. For voice commands use Android 12 or later with on-device speech recognition and the selected language installed.
+
+1. Home → Hands-free → Start standby uses the existing recognizer or an optional configured wake engine.
+2. For personalized detection choose Train my voice. In a quiet room record three consistent pronunciations of Chanakya. Pause after each one. The phone saves encrypted spectral templates, not raw recordings. Delete them from Hands-free. Voice similarity does not establish identity.
+3. Approve microphone and notifications, then press Home. Say Chanakya, wait for the greeting, then say “time” or “సమయం ఎంత”. In personalized mode say the name separately. Standard mode also accepts a name and question in one utterance.
+4. Standby returns after one answer. When locked, only time, date and arithmetic are available. When unlocked, unmatched questions can be sent to Gemini if connected. Actions needing approval use a notification that expires after one minute. The app never silently places calls or sends messages.
+5. Use Stop in the ongoing microphone notification. Active listening holds a CPU wake lock and can drain battery. Restart standby manually after reboot, force-stop or service termination. Do not assume it works on every locked device. Calls, competing microphones, Android restrictions and battery policies can interrupt listening.
+
+The personalized detector is a prototype. Test false triggers with conversation and background noise. Synthetic speech checks are not a substitute for a real phone test.
+
 
 ## 2.0 • Life Intelligence test release
 
