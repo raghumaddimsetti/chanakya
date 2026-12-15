@@ -236,7 +236,25 @@ class MainActivity : Activity() {
     body.addView(row(tile(s, false, action)))
   }
 
+  private var backHandler: Any? = null
+
+  @android.annotation.TargetApi(33)
+  private fun updateBackHandler(index: Int) {
+    if (index == 0) {
+      (backHandler as? android.window.OnBackInvokedCallback)?.let {
+        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it)
+      }
+      backHandler = null
+    } else if (backHandler == null) {
+      val callback = android.window.OnBackInvokedCallback { render(0) }
+      onBackInvokedDispatcher.registerOnBackInvokedCallback(
+          android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+      backHandler = callback
+    }
+  }
+
   private fun render(index: Int) {
+    if (Build.VERSION.SDK_INT >= 33) updateBackHandler(index)
     business7.visit(index)
     page = index
     GeminiLive.observer = null
@@ -323,7 +341,9 @@ class MainActivity : Activity() {
     if (Build.VERSION.SDK_INT >= 30) {
       root.post {
         if (root.isAttachedToWindow && !isDestroyed) {
-          root.windowInsetsController?.setSystemBarsAppearance(if (themeId == 5) 24 else 0, 24)
+          val bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+              WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+          root.windowInsetsController?.setSystemBarsAppearance(if (themeId == 5) bars else 0, bars)
         }
       }
     }
@@ -334,7 +354,7 @@ class MainActivity : Activity() {
       }
       label("ASTRA X   /   PERSONAL INTELLIGENCE", 10, blue, true).letterSpacing = .13f
     } else {
-      val back = label("‹    CHANAKYA     /     ASTRA X    10", 12, blue)
+      val back = label("‹    CHANAKYA     /     ASTRA X    10.2", 12, blue)
       back.minimumHeight = dp(44)
       back.gravity = Gravity.CENTER_VERTICAL
       back.setOnClickListener { render(0) }
@@ -782,6 +802,7 @@ class MainActivity : Activity() {
   private fun settings() {
     label(tr("Profile", "ప్రొఫైల్", "प्रोफ़ाइल"), 27)
     button("English  ·  తెలుగు  ·  हिन्दी") { personalize() }
+    if (business7.configured) button("Privacy policy") { business7.policy() }
     button("Account   •   Sign in, backup & Plus") { Advanced.unlock(this, 170) }
     body.addView(row(tile("Privacy Centre") { render(20) }, tile("Voice & modes") { render(17) }))
     label(prefs.getString("displayName", "").orEmpty().ifBlank { "Your Chanakya" }, 20, blue)
@@ -2150,6 +2171,7 @@ class MainActivity : Activity() {
       } else {
         button("Enable cloud AI") { business7.enableAI() }
       }
+      if (business7.configured) button("Privacy policy") { business7.policy() }
       button("Account & backups") { Advanced.unlock(this, 170) }
       if (OnDevice.installed(this)) button("Offline model") { offlineChat() }
       return
@@ -2255,6 +2277,7 @@ class MainActivity : Activity() {
       render(8)
     }
     body.addView(row(tile("AI usage") { business7.usage() }, tile("Incognito") { incognito6() }))
+    button(tr("Report an AI response", "AI సమాధానంపై ఫిర్యాదు", "AI जवाब की शिकायत")) { business7.reportAI() }
     button("Account & Plus") { Advanced.unlock(this, 170) }
     button("Clear conversation") { reset() }
     button("Turn off cloud AI") { business7.disconnectAI() }
@@ -2262,6 +2285,7 @@ class MainActivity : Activity() {
 
   private fun tools() {
     label(tr("All tools", "అన్ని సాధనాలు", "सभी टूल"), 25)
+    if (business7.signedIn) button("Report an AI response") { business7.reportAI() }
     body.addView(row(shortcut6("Guru", 8) { render(4) },
         shortcut6(tr("Farmer", "రైతు", "किसान"), 9) { render(6) },
         shortcut6(tr("Schemes", "పథకాలు", "योजनाएँ"), 10) { scheme() }))
@@ -3588,11 +3612,15 @@ class MainActivity : Activity() {
   private fun locationGate() {
     choose("Use approximate location once on this device?", listOf("Show coordinates")) {
       val p = Manifest.permission.ACCESS_COARSE_LOCATION
-      if (checkSelfPermission(p) == 0) locate() else requestPermissions(arrayOf(p), 131)
+      if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) locate() else requestPermissions(arrayOf(p), 131)
     }
   }
 
   private fun locate() {
+    if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+      toast("Location permission is off.")
+      return
+    }
     val lm = getSystemService(android.location.LocationManager::class.java)
     val listener =
         object : android.location.LocationListener {
@@ -3697,7 +3725,7 @@ class MainActivity : Activity() {
             0 -> pickPerson()
             1 -> {
               val p = Manifest.permission.READ_CONTACTS
-              if (checkSelfPermission(p) == 0) lookup() else requestPermissions(arrayOf(p), 130)
+              if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) lookup() else requestPermissions(arrayOf(p), 130)
             }
             else -> input("Phone number") { n -> selected(a, n, a.who) }
           }
@@ -4440,6 +4468,11 @@ class MainActivity : Activity() {
 
   private fun privacy6() {
     label("Privacy Centre", 27)
+    if (business7.configured) {
+      button("Privacy policy") { business7.policy() }
+      button("Delete cloud account online") { business7.policy(true) }
+    }
+    if (business7.signedIn) button("Report an AI response") { business7.reportAI() }
     button("Private tools & permission history") { private8() }
     label("Microphone", 18, blue)
     label("Assistant   ·   " + VoiceService.phase.name + "\nLive   ·   " + GeminiLive.status)
@@ -4968,10 +5001,10 @@ class MainActivity : Activity() {
                                 java.util.Date(it.timestamp).toString() +
                                     " · " +
                                     when (it.reason) {
-                                      4,
-                                      5 -> "Crash"
-                                      6 -> "Not responding"
-                                      3 -> "Low memory"
+                                      android.app.ApplicationExitInfo.REASON_CRASH,
+                                      android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "Crash"
+                                      android.app.ApplicationExitInfo.REASON_ANR -> "Not responding"
+                                      android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "Low memory"
                                       else -> "Other exit"
                                     }
                               }

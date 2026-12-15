@@ -113,6 +113,7 @@ class VoiceService : Service(), RecognitionListener {
             stopSelf()
             return
           }
+          if (standby) lock?.let { if (!it.isHeld) it.acquire(30 * 60 * 1000L) }
           energy.postDelayed(this, 15000)
         }
       }
@@ -181,7 +182,7 @@ class VoiceService : Service(), RecognitionListener {
             .setOngoing(true)
             .build(),
     )
-    if (!supported(this)) {
+    if (Build.VERSION.SDK_INT < 31 || !supported(this)) {
       show(VoicePhase.ERROR)
       nm.notify(
           2,
@@ -213,7 +214,7 @@ class VoiceService : Service(), RecognitionListener {
               .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Chanakya:Standby")
               .apply {
                 setReferenceCounted(false)
-                acquire()
+                acquire(30 * 60 * 1000L)
               }
     }
     if (!awake && templates == null && WakeEngine.access.isNotEmpty()) {
@@ -338,6 +339,12 @@ class VoiceService : Service(), RecognitionListener {
         capture.record(enrolled) { match ->
           wakeMic = null
           if (!running) return@record
+          if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+              android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            show(VoicePhase.ERROR)
+            stopSelf()
+            return@record
+          }
           if (match == null) {
             schedule(3000)
             return@record

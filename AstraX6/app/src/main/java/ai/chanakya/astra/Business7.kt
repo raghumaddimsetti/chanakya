@@ -73,7 +73,7 @@ class Business7(private val a: Activity, private val refresh: () -> Unit) {
     val field =
         EditText(a).apply {
           isSaveEnabled = false
-          importantForAutofill = 8
+          importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
           if (secret) inputType = 129
         }
     dialog =
@@ -105,6 +105,7 @@ class Business7(private val a: Activity, private val refresh: () -> Unit) {
                     "404" -> "Backup not found."
                     "403" -> "Verify your Plus subscription first."
                     "empty" -> "Create a task or note before backing up."
+                    "429" -> "Daily limit reached. Please try again later."
                     "413" -> "Backup exceeds the server limit."
                     else -> "Could not complete. Check connection, server or passphrase."
                   })
@@ -202,6 +203,27 @@ class Business7(private val a: Activity, private val refresh: () -> Unit) {
         if (!restoreAI()) message("Please sign out and sign in again.")
         refresh()
       } else disconnectAI()
+    }
+  }
+
+  fun policy(delete: Boolean = false) {
+    val base = runCatching { Backup7.origin(origin) }.getOrNull() ?: return
+    browser(base + if (delete) "/delete-account" else "/privacy")
+  }
+
+  fun reportAI() {
+    if (!signedIn) return menu()
+    ask("Describe the harmful response or paste a short excerpt. Omit personal details. Up to 1,500 characters.") { input ->
+      if (input.length > 1500) {
+        message("Please shorten the report to 1,500 characters.")
+        return@ask
+      }
+      choose("Send this description and your account ID for review? No chat, images or audio are attached.",
+          listOf("Send report")) {
+        work({ post("report", JSONObject().put("detail", input.trim())) }) {
+          message("Report received. Thank you.")
+        }
+      }
     }
   }
 

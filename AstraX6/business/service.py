@@ -25,6 +25,7 @@ def db():
     return sqlite3.connect(os.getenv('ASTRA_DB','accounts.db'), timeout=10)
 with closing(db()) as c:
     c.executescript("""
+    CREATE TABLE IF NOT EXISTS flags(uid TEXT, created INTEGER, detail TEXT);
     CREATE TABLE IF NOT EXISTS ai_daily(uid TEXT,day TEXT,total INTEGER,images INTEGER,PRIMARY KEY(uid,day));
     CREATE TABLE IF NOT EXISTS ai_budget(day TEXT PRIMARY KEY,total INTEGER);
     CREATE TABLE IF NOT EXISTS invites(uid TEXT PRIMARY KEY,code TEXT UNIQUE);
@@ -46,9 +47,35 @@ def secure(r):
                       'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
                       'X-Content-Type-Options':'nosniff'})
     return r
+def erase_account(c,uid):
+    c.execute("delete from referrals where inviter=?",(uid,))
+    for table in ('flags','ai_daily','invites','referrals','auth','backup','metrics','plans','users'):
+        c.execute("delete from "+table+" where uid=?",(uid,))
+
+@app.get('/privacy')
+def privacy():
+    contact=os.getenv('SUPPORT_EMAIL','').strip()
+    if not contact or '@' not in contact:
+        return 'Privacy contact must be configured before release.',503
+    return render_template('privacy.html',contact=contact)
+
+@app.route('/delete-account', methods=['GET','POST'])
+def delete_account():
+    if request.method=='GET':
+        return render_template('delete.html')
+    token=session.get("erase_token","")
+    if not token or not hmac.compare_digest(token.encode(),request.form.get('confirm','').encode()) or now()>session.get('erase_until',0):
+        abort(403)
+    uid=session['erase_uid']
+    session.clear()
+    with closing(db()) as c,c:
+        erase_account(c,uid)
+    return render_template('delete.html',done=True)
+
 @app.get('/login')
 def login():
     session.clear()
+    session["deleting"]=request.args.get("purpose")=="delete"
     challenge = request.args.get("challenge", "")
     if challenge:
         if not re.fullmatch("[a-f0-9]{64}", challenge):
@@ -62,6 +89,7 @@ def login():
 def callback():
     if not session.get('state') or request.args.get('state')!=session['state'] or now()-session['time']>600:
         abort(403)
+    deleting=session.get("deleting",False)
     nonce=session['nonce']
     challenge=session.get('challenge','')
     session.clear()
@@ -77,6 +105,10 @@ def callback():
         uid=digest("astra-user-v1:"+claims['sub'])
     except (ValueError,KeyError,requests.RequestException):
         abort(401)
+    if deleting:
+        token=secrets.token_urlsafe(32)
+        session.update(erase_uid=uid,erase_token=token,erase_until=now()+180)
+        return render_template('delete.html',confirm=token)
     code=secrets.token_hex(10)
     with closing(db()) as c,c:
         c.execute("delete from auth where expires<=?",(now(),))
@@ -158,9 +190,15 @@ def api(op):
         if op=='logout':
             c.execute("delete from auth where digest=?",(key,))
         elif op=='delete':
-            c.execute("delete from referrals where inviter=?",(uid,))
-            for table in ('ai_daily','invites','referrals','auth','backup','metrics','plans','users'):
-                c.execute("delete from "+table+" where uid=?",(uid,))
+            erase_account(c,uid)
+        elif op=='report':
+            detail=data.get('detail')
+            if not isinstance(detail,str) or not 1<=len(detail.strip())<=1500 or len(detail)>1500:
+                abort(400)
+            c.execute('delete from flags where created<?',(now()-30*86400,))
+            if c.execute('select count(*) from flags where uid=? and created>?',(uid,now()-86400)).fetchone()[0]>=20:
+                abort(429)
+            c.execute('insert into flags values(?,?,?)',(uid,now(),detail.strip()))
         elif op=='backup':
             if slot=="extra" and not c.execute("select 1 from plans where uid=? and expires>?",(uid,now())).fetchone():
                 abort(403)
@@ -213,5 +251,6 @@ def dashboard():
         values=[count(q) for q in ["select count(*) from users","select count(distinct uid) from metrics where day=date('now')","select count(*) from plans where expires>unixepoch()","select count(*) from backup"]]
         totals=c.execute("select event,count(distinct uid) from metrics where day>=date('now','-6 days') group by event order by 2 desc").fetchall()
         revenue=c.execute("select month,net_paise from settlements order by month desc limit 12").fetchall()
+        reports=c.execute('select detail from flags where created>=? order by created desc limit 100',(now()-30*86400,)).fetchall()
         accepted=count("select count(*) from referrals")
-    return render_template("dashboard.html",revenue=revenue,accepted=accepted,values=values,totals=totals,peak=max([1]+[r[1] for r in totals]))
+    return render_template("dashboard.html",reports=reports,revenue=revenue,accepted=accepted,values=values,totals=totals,peak=max([1]+[r[1] for r in totals]))

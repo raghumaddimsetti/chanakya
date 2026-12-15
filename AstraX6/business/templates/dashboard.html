@@ -8,3 +8,5 @@
 <main><h2>Growth</h2><p>Invitations accepted <b>{{accepted}}</b></p><h2>Monthly settlements</h2>
 {% for month,net in revenue %}<p>{{month}}<b>₹{{"%.2f"|format(net/100)}}</b></p>{% else %}<p>No settlement reports imported.</p>{% endfor %}
 <small>Manual net payout records in INR. Excludes live estimates.</small></main>
+<main><h2>AI reports · newest 100 in 30 days</h2>
+{% for row in reports %}<p style="white-space:pre-wrap;overflow-wrap:anywhere">{{row[0]}}</p>{% else %}No recent reports.{% endfor %}</main>

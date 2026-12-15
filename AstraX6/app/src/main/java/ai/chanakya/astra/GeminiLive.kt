@@ -248,6 +248,11 @@ class GeminiLive : Service() {
     }
 
     private fun audio() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            fail("Microphone permission is off.")
+            return
+        }
         try {
             val pcm = AudioFormat.ENCODING_PCM_16BIT
             val input = AudioFormat.CHANNEL_IN_MONO

@@ -1,3 +1,7 @@
+# Chanakya Astra X 10.2 • Android 16 release candidate
+
+Read PLAY_RELEASE.md first. A production release needs the hosted service, approved public information and your registered upload key. Use the separate preview build for device QA. The preview requests a different set of permissions than the Play app. Do not use it to complete Play disclosure forms.
+
 # Chanakya Astra X 10.1 • Android preview
 
 Install over the V10 Preview signed with the same certificate. No app data reset is required. Home offers optional language and address setup. Profile lets you change it later. Existing language choices are kept. Not all tools are translated.

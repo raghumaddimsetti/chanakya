@@ -40,7 +40,11 @@ class WakeMic {
                     val phrase=segmenter.feed(buffer)?:continue
                     if(refs==null||PersonalWake.matches(phrase,refs,limit)){found=phrase;break}
                 }
-            }catch(_:Exception){}finally{
+            } catch (_: SecurityException) {
+                found = null
+            } catch (_: Exception) {
+                found = null
+            } finally {
                 runCatching{rec?.stop()}
                 rec?.release()
                 handler.post{if(!cancelled)finish(found)}

@@ -8,7 +8,7 @@ class Store7(private val a: Activity, private val verify: (String) -> Unit) {
   val origin = a.getString(R.string.account_origin)
 
   private fun say(text: String) {
-    a.runOnUiThread { if (!a.isDestroyed) Toast.makeText(a, text, 1).show() }
+    a.runOnUiThread { if (!a.isDestroyed) Toast.makeText(a, text, Toast.LENGTH_LONG).show() }
   }
 
   private fun result(r: BillingResult, list: List<Purchase>?) {

@@ -6,3 +6,6 @@
 !templates/
 !templates/dashboard.html
 !managed.py
+
+!templates/delete.html
+!templates/privacy.html

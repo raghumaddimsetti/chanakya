@@ -36,6 +36,38 @@ class Business(unittest.TestCase):
         self.assertEqual(self.api('pair',code=code,verifier=proof).status_code,200)
         self.assertEqual(self.api('pair',code=code,verifier=proof).status_code,401)
 
+    def test_web_delete(self):
+        self.assertEqual(self.client.get('/delete-account').status_code,200)
+        self.assertEqual(self.client.post('/delete-account').status_code,403)
+        self.headers=self.login("web-delete")
+        self.api("report",detail="example")
+        url=self.client.get('/login?purpose=delete').location
+        q=parse_qs(urlsplit(url).query)
+        with patch('service.requests.post') as post,patch('service.id_token.verify_oauth2_token') as verify:
+            post.return_value.json.return_value={'id_token':'test'}
+            verify.return_value={'nonce':q['nonce'][0],'sub':'web-delete'}
+            page=self.client.get('/callback',query_string={'code':'test','state':q['state'][0]})
+        token=re.search('name="confirm" value="([^"]+)"',page.text).group(1)
+        self.assertEqual(self.api('usage').status_code,200)
+        self.assertEqual(self.client.post('/delete-account',data={'confirm':token}).status_code,200)
+        self.assertEqual(self.api('usage').status_code,401)
+        self.assertEqual(self.client.post('/delete-account',data={'confirm':token}).status_code,403)
+
+    def test_reports(self):
+        self.assertEqual(self.api('report',detail=' ').status_code,400)
+        self.assertEqual(self.api('report',detail='a'*1501).status_code,400)
+        self.assertEqual(self.api('report',detail='AI feedback test').status_code,200)
+        auth=('founder',os.environ['ADMIN_PASSWORD'])
+        self.assertIn('AI feedback test', self.client.get('/admin',auth=auth).text)
+        self.api('delete')
+        self.assertNotIn('AI feedback test', self.client.get('/admin',auth=auth).text)
+
+    def test_privacy(self):
+        with patch.dict(os.environ, SUPPORT_EMAIL=''):
+            self.assertEqual(self.client.get('/privacy').status_code,503)
+        with patch.dict(os.environ, SUPPORT_EMAIL='owner@example.invalid'):
+            self.assertIn('/delete-account',self.client.get('/privacy').text)
+
     def test_backup(self):
         data=base64.b64encode(os.urandom(96)).decode()
         self.assertEqual(self.api("backup",payload=data).status_code,200)

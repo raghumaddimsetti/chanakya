@@ -10,9 +10,9 @@ object Reader8 {
     val resolver = c.contentResolver
     val raw =
         if (resolver.getType(u) == "application/pdf") {
-          require(Build.VERSION.SDK_INT >= 35) {
-            "PDF needs Android 15+. Use a text file or Vision."
-          }
+          if (Build.VERSION.SDK_INT < 35 ||
+              android.os.ext.SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) < 13)
+            throw IllegalArgumentException("PDF text needs Android 15 with SDK extensions 13+. Use text or Vision.")
           requireNotNull(resolver.openFileDescriptor(u, "r")).use { fd ->
             require(fd.statSize in 1..25000000)
             android.graphics.pdf.PdfRenderer(fd).use { pdf ->

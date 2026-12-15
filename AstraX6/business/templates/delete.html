@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Delete account · Chanakya Astra X</title>
+<style>body{max-width:40rem;padding:2rem;margin:auto;background:#081226;color:#f2f6ff;font:18px/1.6 system-ui}a{color:#95eaff}button{background:#ffceca;padding:16px;border-radius:14px;font:inherit}</style>
+<h1>Chanakya Astra X</h1>
+{% if done %}<h2>Cloud account deleted</h2><p>Sign out on your devices. Cancel any active Play subscription separately.</p>
+{% else %}<h2>Delete your cloud account</h2>
+<p>Sign in with the Google account used for Chanakya. Confirm to permanently delete your account, sessions, cloud backups, AI reports, daily usage, referrals, analytics and plan records from the active database.</p>
+<p>Local files, Google records, and totals without account identifiers remain. Uninstall to remove app storage. Remove exported files separately. <a href="https://play.google.com/store/account/subscriptions">Cancel your Play subscription</a> separately.</p>
+{% if confirm %}<form action="/delete-account" method="post"><input type="hidden" name="confirm" value="{{confirm}}"><button>Delete my cloud account permanently</button></form><p>Confirmation expires in three minutes. Close the page to cancel.</p>
+{% else %}<a href="/login?purpose=delete">Continue with Google</a>{% endif %}{% endif %}
+<p><a href="/privacy">Privacy policy</a></p></html>
