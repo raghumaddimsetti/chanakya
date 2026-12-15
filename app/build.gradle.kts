@@ -21,12 +21,24 @@ android {
         buildConfigField("String", "GEMINI_API_KEY", groovy.json.JsonOutput.toJson(geminiKey))
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.7.5"
+        versionCode = 14
+        versionName = "0.8.1"
     }
 }
 
+val modelAssets = layout.buildDirectory.dir("generated/wakeAssets")
+val prepareWakeModel by tasks.registering(Exec::class) {
+    val script = rootProject.file("tools/wake_model.py")
+    inputs.file(script)
+    outputs.dir(modelAssets)
+    commandLine("python3", script, modelAssets.get().asFile)
+}
+android.sourceSets["main"].assets.srcDir(modelAssets)
+tasks.named("preBuild") { dependsOn(prepareWakeModel) }
+
 dependencies {
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.camera:camera-camera2:1.4.2")

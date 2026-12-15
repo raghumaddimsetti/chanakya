@@ -11,13 +11,14 @@ import android.speech.tts.*
 import `in`.chanakya.assistance.voice.TeluguVoice
 import java.util.concurrent.Executors
 
-class ChanakyaWakeService:Service() {
+class ChanakayaVoiceService : ChanakyaWakeService()
+
+open class ChanakyaWakeService:Service() {
     companion object {
         var instance:ChanakyaWakeService?=null
             private set
         const val TITLE="చాణక్య రక్ష కవచం ఆన్‌లో ఉంది — పిలవడానికి \"చాణక్య\" అనండి"
         const val PREF="alexa"
-        private val hot=Regex("(?<![\\p{L}\\p{M}])(?:chanakya|chaanakya|చాణక్య(?:ా|ుడు)?|చానక్య|చానక్యా)(?![\\p{L}\\p{M}])",RegexOption.IGNORE_CASE)
     }
     private enum class State { WAIT, PROMPT, COMMAND, REPLY, SUSPENDED }
     private var state=State.WAIT
@@ -26,7 +27,10 @@ class ChanakyaWakeService:Service() {
     private var closing=false
     private var suspended=false
     private var failures=0
-    private var wakeLanguage="te-IN"
+    private val detector by lazy { OfflineWake(applicationContext) }
+    private val controls by lazy { DeviceActions(this) }
+    private var awaiting:DeviceActions.Target?=null
+    private var until=0L
     private var commandLanguage="te-IN"
     private var wakeLock:PowerManager.WakeLock?=null
     private val worker=Executors.newSingleThreadExecutor()
@@ -62,7 +66,7 @@ class ChanakyaWakeService:Service() {
                 speechReady=code==TextToSpeech.SUCCESS && tts?.let(TeluguVoice::configureSpeech)==true
                 tts?.setOnUtteranceProgressListener(object:UtteranceProgressListener(){
                     override fun onStart(id:String?) {}
-                    override fun onDone(id:String?) { h.post { turn?.complete(id,true); finishSpeech(id) } }
+                    override fun onDone(id:String?) { h.post { turn?.complete(id,true); if(id==speechId) spokenOK=true; finishSpeech(id) } }
                     override fun onError(id:String?) { h.post { turn?.complete(id,false); finishSpeech(id) } }
                 })
             }
@@ -71,7 +75,7 @@ class ChanakyaWakeService:Service() {
     private fun screenIntent()=Intent(this,WakeScreen::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     private fun notice(action:Boolean):Notification {
         val open=PendingIntent.getActivity(this,80,screenIntent(),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val stop=PendingIntent.getService(this,81,Intent(this,ChanakyaWakeService::class.java).setAction("stop"),PendingIntent.FLAG_IMMUTABLE)
+        val stop=PendingIntent.getService(this,81,Intent(this,ChanakayaVoiceService::class.java).setAction("stop"),PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this,if(action) "wake-action" else "wake-service")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle(if(action) "Chanakya • Voice response" else TITLE)
             .setContentText(if(action) "Open Chanakya" else "On-device wake detection • tap Stop to disable")
@@ -84,8 +88,8 @@ class ChanakyaWakeService:Service() {
     }
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
         if(intent?.action=="stop" || intent==null) { terminate(""); return START_NOT_STICKY }
-        if(Build.VERSION.SDK_INT<31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this) || checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
-            terminate("On-device Telugu recognition and microphone permission are required."); return START_NOT_STICKY
+        if(!SpeechRecognizer.isRecognitionAvailable(this) || checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
+            terminate("Android speech recognition and microphone permission are required."); return START_NOT_STICKY
         }
         try { startForeground(80,notice(false)) } catch(e:RuntimeException) { terminate(e.message ?: "Microphone service unavailable");return START_NOT_STICKY }
         prefs.edit().putBoolean("enabled",true).remove("error").apply()
@@ -98,7 +102,7 @@ class ChanakyaWakeService:Service() {
         stopSelf()
     }
     private fun drop() {
-        epoch++; h.removeCallbacks(recognitionTimeout); h.removeCallbacks(retry)
+        epoch++; detector.stop(); h.removeCallbacks(recognitionTimeout); h.removeCallbacks(retry)
         engine?.let { engine=null; runCatching { it.cancel(); it.destroy() } }
     }
     private fun restart(command:Boolean, delay:Long) {
@@ -107,36 +111,39 @@ class ChanakyaWakeService:Service() {
         h.postDelayed(retry,delay)
     }
     private fun idle() {
-        afterSpeech=null; releaseLock(); restart(false,450)
+        awaiting=null; afterSpeech=null; releaseLock(); restart(false,450)
     }
     fun manualWake() { if(!closing && !suspended && state==State.WAIT) wake("") }
     fun hostChanged(pause:Boolean) {
         if(closing || suspended==pause) return
         suspended=pause
-        if(pause) { drop(); state=State.SUSPENDED; cancelSpeech(); releaseLock() } else idle()
+        if(pause) { awaiting=null; drop(); state=State.SUSPENDED; cancelSpeech(); releaseLock() } else idle()
     }
     private fun listen(command:Boolean) {
-        if(closing || suspended || Build.VERSION.SDK_INT<31) return
+        if(closing || suspended) return
         drop(); val token=epoch
         state=if(command) State.COMMAND else State.WAIT
+        if(!command) {
+            detector.start { detected ->
+                if(token==epoch && !closing && !suspended) {
+                    if(detected) { failures=0; wake("") }
+                    else if(++failures<=3) restart(false,1500L*failures)
+                    else terminate("Offline wake failed. Check microphone access and free storage.")
+                }
+            }
+            return
+        }
         try {
-            val language=if(command) commandLanguage else wakeLanguage
-            val recognizer=if(command && SpeechRecognizer.isRecognitionAvailable(this))
-                SpeechRecognizer.createSpeechRecognizer(this)
-            else SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            val language=commandLanguage
+            val recognizer=SpeechRecognizer.createSpeechRecognizer(this)
             engine=recognizer
             recognizer.setRecognitionListener(object:RecognitionListener {
                 private fun handle(bundle:Bundle?,final:Boolean) {
                     if(token!=epoch || closing) return
                     val options=bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                    if(command) {
-                        if(final) { val words=options.firstOrNull().orEmpty().trim(); if(words.isEmpty()) idle() else answer(words) }
-                    } else {
-                        val heard=options.firstOrNull { hot.containsMatchIn(it) }
-                        if(heard!=null && final) {
-                            val tail=heard.substring(hot.find(heard)!!.range.last+1).trim(' ',',','.')
-                            wake(tail)
-                        } else if(final) restart(false,250)
+                    if(final) {
+                        val words=options.firstOrNull().orEmpty().trim()
+                        if(words.isEmpty()) idle() else answer(words)
                     }
                 }
                 override fun onReadyForSpeech(params:Bundle?) {}
@@ -155,7 +162,7 @@ class ChanakyaWakeService:Service() {
                     if(error in 12..13) {
                         val nextLanguage=retryLanguage(language,error)
                         if(nextLanguage!=null) {
-                            if(command) commandLanguage=nextLanguage else wakeLanguage=nextLanguage
+                            commandLanguage=nextLanguage
                             restart(command,300)
                         } else if(command) {
                             message="Speech error $error. Try typing in Talk."
@@ -176,9 +183,15 @@ class ChanakyaWakeService:Service() {
         } catch(e:RuntimeException) { terminate(e.message ?: "On-device recognition failed") }
     }
     private fun wake(tail:String) {
-        commandLanguage="te-IN"
-        drop(); complete=false; state=State.PROMPT; sequence++; destination=Route.TALK; transcript=""; message="చెప్పండి, నేను వింటున్నాను..."
+        commandLanguage=if(prefs.getBoolean("english",false)) "en-IN" else "te-IN"
+        drop(); complete=false; state=State.PROMPT; sequence++; destination=Route.TALK; transcript=""; message="Yes, చెప్పండి"
         releaseLock(); wakeLock=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Chanakya:VoiceTurn").apply { acquire(60000) }
+        val power=getSystemService(PowerManager::class.java)
+        if(!power.isInteractive) runCatching {
+            @Suppress("DEPRECATION")
+            val screen=power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,"Chanakya:Screen")
+            screen.acquire(4000L)
+        }
         surface()
         runCatching { if(tone==null) tone=ToneGenerator(AudioManager.STREAM_MUSIC,55); tone?.startTone(ToneGenerator.TONE_PROP_ACK,150) }
         val token=epoch
@@ -195,8 +208,58 @@ class ChanakyaWakeService:Service() {
                 runCatching { startActivity(screenIntent()) }
         }
     }
+    private fun feedback(text:String) {
+        message=text
+        surface()
+        say(text) { idle() }
+    }
+    private fun deviceCommand(words:String):Boolean {
+        val target=awaiting
+        awaiting=null
+        if(target!=null) {
+            if(!VoiceCommands.confirmed(words) || controls.locked() || SystemClock.elapsedRealtime()>until) {
+                feedback("Cancelled.")
+            } else {
+                val outcome=runCatching { controls.execute(target) }.getOrDefault("Could not open the app. Please check permissions.")
+                feedback(outcome)
+            }
+            return true
+        }
+        val action=VoiceCommands.parse(words) ?: return false
+        if(controls.locked()) { feedback("Unlock your phone and ask again."); return true }
+        if(action.kind=="web" || action.kind=="video") {
+            runCatching { controls.search(action) }.onSuccess { idle() }.onFailure { feedback("Cannot open search.") }
+            return true
+        }
+        val token=epoch
+        worker.execute {
+            val match=runCatching { controls.resolve(action) }
+            h.post {
+                if(token!=epoch || closing || suspended) return@post
+                val found=match.getOrNull()
+                if(found==null || controls.locked() || !speechReady) {
+                    val error=match.exceptionOrNull()
+                    feedback(if(error is IllegalStateException) error.message ?: "Contact unavailable." else "Check contacts, speech and screen lock.")
+                    return@post
+                }
+                val number=found.number.takeLast(4).toList().joinToString(" ")
+                val preface=if(action.kind=="call") "Call" else "WhatsApp"
+                message="$preface ${found.name}, ending $number. ${action.body}. Say confirm or cancel."
+                surface()
+                say(message) {
+                    if(!spokenOK || controls.locked()) { idle(); return@say }
+                    awaiting=found
+                    until=SystemClock.elapsedRealtime()+16000L
+                    restart(true,250)
+                }
+            }
+        }
+        return true
+    }
     private fun answer(words:String) {
         drop(); complete=false; state=State.REPLY; transcript=words; destination=route(words); sequence++
+        if(destination==Route.CRISIS || destination==Route.SCAM) awaiting=null
+        else if(deviceCommand(words)) return
         message=when(destination) {
             Route.SCAM->"జాగ్రత్త! ఎవరికీ ఓటీపీ లేదా డబ్బు పంపకండి. సహాయం కోసం 1930."
             Route.CRISIS->"మీరు ఒంటరిగా లేరు. సహాయం కోసం మీకు నమ్మకమైన వ్యక్తితో మాట్లాడండి."
@@ -265,8 +328,9 @@ class ChanakyaWakeService:Service() {
         }
         if(critical) say(message) { ask() } else ask()
     }
+    private var spokenOK=false
     private fun say(text:String,done:()->Unit) {
-        cancelSpeech(); speechId=java.util.UUID.randomUUID().toString(); afterSpeech=done
+        cancelSpeech(); spokenOK=false; speechId=java.util.UUID.randomUUID().toString(); afterSpeech=done
         tts?.toneFor(destination)
         if(speechReady && tts?.speak(text.take(3500),TextToSpeech.QUEUE_FLUSH,null,speechId)==TextToSpeech.SUCCESS)
             h.postDelayed(speechTimeout,45000)
@@ -279,7 +343,7 @@ class ChanakyaWakeService:Service() {
     private fun cancelSpeech() { turn?.cancel(); turn=null; afterSpeech=null; speechId=""; h.removeCallbacks(speechTimeout); tts?.stop() }
     private fun releaseLock() { wakeLock?.let { if(it.isHeld) it.release() }; wakeLock=null }
     override fun onDestroy() {
-        closing=true; drop(); h.removeCallbacksAndMessages(null); cancelSpeech(); releaseLock()
+        closing=true; drop(); detector.close(); h.removeCallbacksAndMessages(null); cancelSpeech(); releaseLock()
         tts?.shutdown(); tone?.release(); worker.shutdownNow(); notices.cancel(82)
         instance=null; prefs.edit().putBoolean("enabled",false).apply(); stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy()
     }

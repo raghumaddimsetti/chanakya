@@ -1,0 +1,4 @@
+<resources>
+    <string name="wa_voice">WhatsApp voice sending</string>
+    <string name="wa_disclosure">Optional. After voice confirmation, Chanakya checks the WhatsApp chat title and draft on this phone and presses Send once if both match. Screen data stays on this device. Without access you can send manually.</string>
+</resources>

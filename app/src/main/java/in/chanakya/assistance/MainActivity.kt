@@ -34,15 +34,15 @@ class MainActivity : Activity() {
         wakeSettings.getString("error","")?.takeIf { it.isNotBlank() && ::status.isInitialized }?.let { status.text=it }
     }
     private fun startAlexa() {
-        if(Build.VERSION.SDK_INT<31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            Toast.makeText(this,"Alexa Mode needs Android 12+ and an installed on-device Telugu recognizer.",Toast.LENGTH_LONG).show();syncAlexa();return
+        if(!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this,"Install an Android speech recognition provider for commands.",Toast.LENGTH_LONG).show();syncAlexa();return
         }
         val needed=mutableListOf(Manifest.permission.RECORD_AUDIO)
         if(Build.VERSION.SDK_INT>=33) needed+=Manifest.permission.POST_NOTIFICATIONS
         val missing=needed.filterNot(::permitted)
         if(missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(),61);return }
         cancelVoice()
-        runCatching { startForegroundService(Intent(this,`in`.chanakya.assistance.wake.ChanakyaWakeService::class.java)) }.onFailure { status.text=it.message;syncAlexa() }
+        runCatching { startForegroundService(Intent(this,`in`.chanakya.assistance.wake.ChanakayaVoiceService::class.java)) }.onFailure { status.text=it.message;syncAlexa() }
     }
 
     private val prefs by lazy { getSharedPreferences("guardian", MODE_PRIVATE) }
@@ -209,12 +209,18 @@ class MainActivity : Activity() {
                 if(!on && recognizer!=null) { cancelVoice(); status.text="Listening stopped" }
             }
         })
+        panel.addView(label("Offline wake • Chanakaya / చాణక్య\nVoice commands may use your Android speech provider. Calls and messages need an unlocked phone and spoken confirmation.",15))
+        panel.addView(Switch(this).apply {
+            text="English commands • en-IN (off = te-IN)"
+            isChecked=wakeSettings.getBoolean("english",false)
+            setOnCheckedChangeListener { _,on -> wakeSettings.edit().putBoolean("english",on).apply() }
+        })
         alexaSwitch=Switch(this).apply {
             text="Alexa Mode (చాణక్య అని పిలవగానే పలుకుతుంది)"; textSize=20f;minHeight=dp(64)
             contentDescription=text; panel.addView(this)
             setOnCheckedChangeListener { _,enabled ->
                 if(!syncingAlexa) {
-                    if(enabled) { cancelVoice(); startAlexa() } else stopService(Intent(this@MainActivity,`in`.chanakya.assistance.wake.ChanakyaWakeService::class.java))
+                    if(enabled) { cancelVoice(); startAlexa() } else stopService(Intent(this@MainActivity,`in`.chanakya.assistance.wake.ChanakayaVoiceService::class.java))
                 }
             }
         }

@@ -76,6 +76,15 @@ class CircleActivity:LifePage() {
                             .onFailure { result.text="Full-screen controls unavailable. Use the voice notification." }
                 }.show()
         }
+        button(getString(`in`.chanakya.assistance.R.string.wa_voice)) {
+            android.app.AlertDialog.Builder(this)
+                .setMessage(`in`.chanakya.assistance.R.string.wa_disclosure)
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(android.R.string.ok) { _,_ ->
+                    runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                        .onFailure { result.text="Open Android Settings → Accessibility → Installed apps." }
+                }.show()
+        }
         heading("Gemini API key • personal device")
         note("Spoken requests use your saved key with Gemini 3.5 Flash Lite. Save an empty field to remove the key and use the configured relay.")
         val apiKey=field("Gemini API key").apply {
