@@ -285,6 +285,7 @@ class Business7(private val a: Activity, private val refresh: () -> Unit) {
         prefs.edit().putString("uid", user).putBoolean("analytics", false).apply()
         refresh()
         enableAI()
+        PermissionOnboarding.afterLogin(a)
       }.onFailure { message("Account storage unavailable") }
     }
   }

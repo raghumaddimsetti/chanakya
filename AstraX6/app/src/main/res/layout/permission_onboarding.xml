@@ -1,0 +1,29 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#091426" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="28dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/setup_brand" android:textColor="#FFD47D" android:textSize="14sp"/>
+        <TextView android:id="@+id/setup_progress" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="32dp"
+            android:textSize="16sp" android:textColor="#A2BBFA"/>
+        <TextView android:id="@+id/setup_title" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="14dp"
+            android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="30sp"/>
+        <TextView android:id="@+id/setup_reason" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="16dp"
+            android:textColor="#DAE5FF" android:textSize="18sp" android:lineSpacingExtra="5dp"/>
+        <TextView android:id="@+id/setup_status" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginVertical="26dp"
+            android:textColor="#80E9D5" android:textSize="17sp" android:accessibilityLiveRegion="polite"/>
+        <Button android:id="@+id/setup_action" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="56dp"
+            android:backgroundTint="#3757C0" android:textColor="#FFFFFF"/>
+        <Button android:id="@+id/setup_next" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="52dp"/>
+        <Button android:id="@+id/setup_finish" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="52dp"
+            android:text="@string/setup_exit" style="?android:attr/borderlessButtonStyle"/>
+    </LinearLayout>
+</ScrollView>

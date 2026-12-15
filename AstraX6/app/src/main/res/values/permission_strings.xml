@@ -1,0 +1,6 @@
+<resources>
+    <string name="shortcut_name">Chanakya voice shortcut</string>
+    <string name="shortcut_detail">Open Chanakya using the accessibility button. This shortcut does not read screen content, tap controls, or start the microphone.</string>
+    <string name="setup_brand">CHANAKYA   /   PRIVACY</string>
+    <string name="setup_exit">Finish setup</string>
+</resources>

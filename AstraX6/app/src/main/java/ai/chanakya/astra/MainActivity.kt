@@ -4193,6 +4193,7 @@ class MainActivity : Activity() {
         "Routing • " + if (ContextDesk.ms < 0) "no sample" else ContextDesk.ms.toString() + " ms",
         14,
         muted)
+    button("Smart permissions • Background setup") { PermissionOnboarding.open(this) }
     button("Permissions   •   Android settings") {
       launchDesk(
           Intent(
