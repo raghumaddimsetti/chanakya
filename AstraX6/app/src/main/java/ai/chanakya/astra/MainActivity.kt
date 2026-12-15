@@ -548,6 +548,7 @@ class MainActivity : Activity() {
   }
 
   private fun voice(now: Boolean) {
+    if (OfflineWake.active) { toast("Stop Vosk in Hands-free first."); return }
     if (GeminiLive.status != "Idle") {
       render(10)
       return
@@ -603,6 +604,11 @@ class MainActivity : Activity() {
 
   override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
     super.onRequestPermissionsResult(r, p, g)
+    if (r == 806) {
+      if (g.isNotEmpty() && g.all { it == PackageManager.PERMISSION_GRANTED }) OfflineWake.start(this)
+      else toast("Microphone and notifications required for Vosk.")
+      return
+    }
     if (prefs.getBoolean("audit8", false)) {
       val recent =
           p.indices.map {
@@ -2733,6 +2739,7 @@ class MainActivity : Activity() {
   }
 
   private fun beginLive(data: Intent?) {
+    if (OfflineWake.active) { toast("Stop Vosk in Hands-free first."); return }
     if (Brain.key.isBlank() || Brain.session.endpoint.isNotBlank()) return
     val i = Intent(this, GeminiLive::class.java)
     if (data != null) i.putExtra("grant", data)
@@ -2799,6 +2806,10 @@ class MainActivity : Activity() {
   }
 
   private fun wakeSetup() {
+    if (OfflineWake.active) {
+      AlertDialog.Builder(this).setTitle("Vosk listening").setPositiveButton("Stop") { _, _ -> OfflineWake.stop(this) }.setNegativeButton("Keep listening", null).show()
+      return
+    }
     if (GeminiLive.status != "Idle") {
       toast("End Gemini Live before using standby.")
       return
@@ -2827,10 +2838,12 @@ class MainActivity : Activity() {
       options.add("Use my trained wake word")
       options.add("Delete voice samples")
     }
+    val vosk = if (OfflineWake.available(this)) options.size.also { options.add("Vosk • offline Chanakaya") } else -1
     AlertDialog.Builder(this)
         .setTitle("Hands-free • Chanakya")
         .setItems(options.toTypedArray()) { _, i ->
           when (i) {
+            vosk -> OfflineWake.setup(this)
             0 -> voice(false)
             1 ->
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
@@ -4597,6 +4610,7 @@ class MainActivity : Activity() {
     label("Microphone", 18, blue)
     label("Assistant   ·   " + VoiceService.phase.name + "\nLive   ·   " + GeminiLive.status)
     button("Stop voice, live & screen sharing") {
+      if (OfflineWake.active) OfflineWake.stop(this)
       listOf(VoiceService::class.java, GeminiLive::class.java, ScreenGuide::class.java).forEach {
         stopService(Intent(this, it))
       }

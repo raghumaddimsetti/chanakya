@@ -3,4 +3,6 @@
     <string name="shortcut_detail">Open Chanakya using the accessibility button. This shortcut does not read screen content, tap controls, or start the microphone.</string>
     <string name="setup_brand">CHANAKYA   /   PRIVACY</string>
     <string name="setup_exit">Finish setup</string>
+    <string name="control_name">Chanakaya WhatsApp control</string>
+    <string name="control_detail">After spoken approval, checks the WhatsApp chat title, fills the message and presses Send once. Can read WhatsApp window content. No screen data is stored or uploaded. Disable here anytime.</string>
 </resources>

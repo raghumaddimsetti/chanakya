@@ -1,0 +1,5 @@
+Vosk Android SDK 0.3.75 and vosk-model-small-en-in-0.4 from Alpha Cephei.
+https://alphacephei.com/vosk/models
+https://github.com/alphacep/vosk-api
+JNA 5.18.1 https://github.com/java-native-access/jna
+Distributed under Apache License 2.0. See Apache-2.0.txt.

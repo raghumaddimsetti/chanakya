@@ -1,6 +1,6 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android { namespace = "ai.chanakya.astra"; compileSdk = 36
- defaultConfig { applicationId = "ai.chanakya.astra.business"; minSdk = 26; targetSdk = 36; versionCode = 105; versionName = "10.5" }
+ defaultConfig { applicationId = "ai.chanakya.astra.business"; minSdk = 26; targetSdk = 36; versionCode = 106; versionName = "10.6" }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }; kotlinOptions { jvmTarget = "17" }
 }
 dependencies { implementation("com.google.mediapipe:tasks-genai:0.10.24") }
@@ -26,4 +26,9 @@ dependencies { add("playImplementation","com.android.billingclient:billing:8.0.0
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
+}
+
+dependencies {
+    add("pilotImplementation", "com.alphacephei:vosk-android:0.3.75@aar")
+    add("pilotImplementation", "net.java.dev.jna:jna:5.18.1@aar")
 }

@@ -1,3 +1,5 @@
+See [Vosk pilot setup and test limits](VOSK_PILOT.md) for version 10.6.
+
 # Chanakya Astra X 10.5 • screen-off wake
 
 Install over the matching 10.4 preview. On Android 12+ with on-device recognition, open Hands-free → Enable screen-off listening. Allow microphone and notifications. Choose a language with installed voice data, use normal audio mode and turn up media volume. Say Chanaka or Chanakya, wait for the spoken response or startup tone, then ask for the time. Repeat after the screen has been off for several minutes. Standard mode also accepts a wake word and command together. Optional training uses three samples and a separate command.
