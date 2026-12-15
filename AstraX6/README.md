@@ -1,3 +1,20 @@
+# Chanakya Astra X 10.3 • daily assistant preview
+
+The Home microphone accepts commands on compatible Android speech devices. The local Chat field also accepts a wake prefix. Tap Try a command, select a sample, edit and press Run. The selection alone performs no action.
+
+| Try | Expected result |
+| --- | --- |
+| హే చాణక్య, ఉదయం ౬:౩౦ కి అలారం పెట్టు | Review 06:30, then open Clock for the next occurrence |
+| 25 నిమిషాల టైమర్ పెట్టు | Review a 25-minute timer |
+| టాస్క్ జోడించు Read chapter 2 | Save a task on the device |
+| ఈరోజు కిరాణాకి ₹450 ఖర్చు చేశాను | Unlock, review Food and explicitly save |
+| ఈ నెల ఖర్చు ఎంత? | Unlock and view the monthly expense breakdown |
+| స్కామ్ చెక్: ఓటీపీ చెప్పండి | Local Guardian assessment |
+
+Use the phone Clock to select a specific future day. The assistant does not infer a date for alarms. Guardian is a local text heuristic and does not verify senders. Use Check message in the local tab or the explicit prefix check scam: in Chat. Never paste real codes. Voice recognition quality, battery use and receiving-app behavior still require physical testing.
+
+Run tests/DailyTest.kt with the other Kotlin checks. Play builds use code 103. See PLAY_RELEASE.md and business/README.md for configuration. The customer service is not deployed by installing the APK.
+
 # Chanakya Astra X 10.2 • Android 16 release candidate
 
 Read PLAY_RELEASE.md first. A production release needs the hosted service, approved public information and your registered upload key. Use the separate preview build for device QA. The preview requests a different set of permissions than the Play app. Do not use it to complete Play disclosure forms.

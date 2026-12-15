@@ -1031,22 +1031,37 @@ class MainActivity : Activity() {
     }
   }
 
+  private fun assessLocal(text: String) =
+      Guardian.assess(text, prefs.getString("language", "en-IN") ?: "en-IN")
+
+  private fun guardianText(text: String = "") {
+    if (text.isNotBlank()) {
+      info(tr("Guardian • offline", "రక్షణ • ఆఫ్‌లైన్", "सुरक्षा • ऑफ़लाइन"), assessLocal(text))
+      return
+    }
+    input(tr("Paste text without private codes • offline", "రహస్య కోడ్‌లు లేకుండా సందేశం పెట్టండి", "निजी कोड हटाकर संदेश डालें")) {
+      guardianText(it)
+    }
+  }
+
   private fun guardian() {
     AlertDialog.Builder(this)
         .setTitle("Guardian")
         .setItems(
             arrayOf(
-                "Check text or link",
-                "Job offer",
+                tr("Check text or link offline", "సందేశం లేదా లింక్ తనిఖీ", "संदेश या लिंक जाँचें"),
+                tr("Job offer", "ఉద్యోగ ఆఫర్", "नौकरी का प्रस्ताव"),
                 "Digital arrest warning",
-                "Payment request",
+                tr("Payment request", "చెల్లింపు అభ్యర్థన", "भुगतान अनुरोध"),
                 "Emergency contacts",
-                "Scan QR image offline",
+                tr("Scan QR image offline", "QR చిత్రం తనిఖీ", "QR चित्र जाँचें"),
                 "Loan offer",
                 "Deepfake checklist",
+                "Fraud helpline",
             )) { _, index ->
               when (index) {
-                0 -> safety()
+                0 -> guardianText()
+                8 -> safety()
                 4 -> render(7)
                 5 ->
                     startActivityForResult(
@@ -1059,7 +1074,7 @@ class MainActivity : Activity() {
                     input("Paste loan message without private details") {
                       info(
                           "Loan offer",
-                          Guardian.assess(it) +
+                          assessLocal(it) +
                               "\nVerify the lender independently and avoid upfront fees.",
                       )
                     }
@@ -1079,7 +1094,7 @@ class MainActivity : Activity() {
                             else ->
                                 "Check the recipient and amount in your own payment app. Do not share a PIN."
                           }
-                      info("Guardian", Guardian.assess(text) + "\n\n" + guidance)
+                      info("Guardian", assessLocal(text) + "\n\n" + guidance)
                     }
               }
             }
@@ -1094,7 +1109,7 @@ class MainActivity : Activity() {
             privateDialog =
                 AlertDialog.Builder(this)
                     .setTitle("Guardian")
-                    .setMessage(Guardian.assess(it))
+                    .setMessage(assessLocal(it))
                     .setPositiveButton("Close", null)
                     .show()
           }
@@ -2120,11 +2135,20 @@ class MainActivity : Activity() {
       setPadding(dp(16), dp(14), dp(16), dp(14))
     }
     fun submit(raw: String) {
-      val q = raw.trim()
+      val q = Commands.activation(raw) ?: raw.trim()
       if (q.isEmpty()) return
       if (Offline.list(q) || Offline.recall(q)) {
         Advanced.unlock(this, if (Offline.list(q)) 201 else 202)
         return
+      }
+      if (Offline.task(q) == null && Offline.note(q) == null) {
+        val action = Actions.parse(q)
+        if (action is Action.Alarm || action is Action.Timer || action is Action.Expense ||
+            action is Action.Launch || action is Action.Smart || action is Action.Help) {
+          answer.visibility = View.GONE
+          reviewAction(action)
+          return
+        }
       }
       val result = runCatching { Brain.local(this, Offline.expression(q)) }
           .getOrElse { "Local storage unavailable. Please try again." }
@@ -2143,6 +2167,21 @@ class MainActivity : Activity() {
     body.addView(row(tile(tr("Run", "చేయి", "चलाएँ"), true) { submit(field.text.toString()) },
         tile(tr("Time", "సమయం", "समय")) { submit("time") },
         tile(tr("Date", "తేదీ", "तारीख")) { submit("date") }))
+    body.addView(row(
+        tile(tr("Check message", "సందేశం తనిఖీ", "संदेश जाँचें")) { guardianText(field.text.toString()) },
+        tile(tr("Expenses", "ఖర్చులు", "खर्च")) { Advanced.unlock(this, 84) }))
+    button(tr("Try a command", "ఒక ఆదేశం ఎంచుకోండి", "कमांड चुनें")) {
+      val examples = listOf(
+          tr("6 am ki alarm pettu", "ఉదయం 6 కి అలారం పెట్టు", "alarm 6 am"),
+          tr("25 minutes timer pettu", "25 నిమిషాల టైమర్ పెట్టు", "timer 25 minutes"),
+          tr("add task Study", "టాస్క్ జోడించు చదువు", "काम जोड़ो पढ़ाई"),
+          tr("today ₹450 groceries ki spend chesa", "ఈరోజు కిరాణాకి ₹450 ఖర్చు చేశాను", "expense 450 food"),
+          tr("check scam: send OTP", "స్కామ్ చెక్: ఓటీపీ చెప్పండి", "check scam: ओटीपी भेजें"))
+      choose(tr("Choose, then tap Run", "ఎంచుకుని చేయి నొక్కండి", "चुनें और चलाएँ दबाएँ"), examples) {
+        field.setText(examples[it])
+        field.setSelection(field.length())
+      }
+    }
   }
 
   private fun geminiPage() {
@@ -2213,6 +2252,10 @@ class MainActivity : Activity() {
     fun send(message: String) {
       val q = message.trim()
       if (busyChat || q.isBlank()) return
+      Guardian.command(Commands.activation(q) ?: q)?.let {
+        guardianText(it.body)
+        return
+      }
       if (!ContextDesk.online(this)) {
         toast(tr("Offline. Your message has not been sent.", "ఇంటర్నెట్ లేదు. సందేశం పంపలేదు.", "ऑफ़लाइन। संदेश नहीं भेजा गया।"))
         return
@@ -3527,6 +3570,8 @@ class MainActivity : Activity() {
 
   private fun smart(a: Action.Smart) {
     when (a.kind) {
+      "ExpenseSummary" -> Advanced.unlock(this, 84)
+      "GuardianCheck" -> guardianText(a.body)
       "V8" -> route8(a.who.toInt(), a.body)
       "Life6" -> render(19)
       "Create6" -> {
@@ -3824,7 +3869,7 @@ class MainActivity : Activity() {
   private fun compose(kind: String, n: String, s: String) {
     val wa = kind == "WhatsApp"
     choose(
-        kind + " • " + n + "\n" + s + "\n" + Guardian.assess(s),
+        kind + " • " + n + "\n" + s + "\n" + assessLocal(s),
         listOf(
             "Open draft • send yourself", "Edit", "Translate to English", "Schedule a reminder")) {
           when (it) {
@@ -3869,7 +3914,7 @@ class MainActivity : Activity() {
                 "Summarize and flag important requests",
                 "Translate to English",
                 "Draft a short WhatsApp reply")
-    choose(Guardian.assess(s) + "\nSend this text to configured AI?\n" + s, opts) { i ->
+    choose(assessLocal(s) + "\nSend this text to configured AI?\n" + s, opts) { i ->
       Thread {
             val answer =
                 runCatching {
@@ -4220,7 +4265,7 @@ class MainActivity : Activity() {
             "Private message",
             "Possible code or long number. View in the original app. Nothing shared.")
     choose(
-        Guardian.assess(raw) + "\n\n" + raw, listOf("Review AI sharing options", "Open Messages")) {
+        assessLocal(raw) + "\n\n" + raw, listOf("Review AI sharing options", "Open Messages")) {
           if (it == 0) messageTools(raw, null) else phoneDesk.open(true)
         }
   }

@@ -73,6 +73,35 @@ public class LaunchTest {
      ai.chanakya.astra.Brain.INSTANCE.setSession(new ai.chanakya.astra.Brain.Session());
    }
  }
+ @Test public void localAlarmNeedsReview() {
+   try(var controller = Robolectric.buildActivity(MainActivity.class)){
+     MainActivity a=controller.get();
+     a.setTheme(android.R.style.Theme_Material_NoActionBar);
+     controller.setup();
+     find(a,"Chat").performClick();
+     ((android.widget.EditText)find(a,"Type a local command")).setText("హే చాణక్య, ఉదయం ౬:౩౦ కి అలారం పెట్టు");
+     find(a,"Run").performClick();
+     android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+     assertTrue(dialog.isShowing());
+     assertTrue(org.robolectric.Shadows.shadowOf(dialog).getMessage().toString().contains("06:30"));
+     dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick();
+     org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+     assertFalse(dialog.isShowing());
+   }
+ }
+ @Test public void teluguGuardian() {
+   try(var controller = Robolectric.buildActivity(MainActivity.class)){
+     MainActivity a=controller.get();
+     a.setTheme(android.R.style.Theme_Material_NoActionBar);
+     a.getSharedPreferences("settings",0).edit().putString("language","te-IN").commit();
+     controller.setup();
+     find(a,"చాట్").performClick();
+     ((android.widget.EditText)find(a,"ఇక్కడ టైప్ చేయండి")).setText("ఓటీపీ చెప్పండి");
+     find(a,"సందేశం తనిఖీ").performClick();
+     android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+     assertTrue(org.robolectric.Shadows.shadowOf(dialog).getMessage().toString().startsWith("అధిక ప్రమాదం"));
+   }
+ }
  android.view.View find(MainActivity a,String label){
     java.util.ArrayList<android.view.View> views=new java.util.ArrayList<>();
     views.add(a.getWindow().getDecorView());

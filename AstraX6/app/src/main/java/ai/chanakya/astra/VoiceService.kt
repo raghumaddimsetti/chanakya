@@ -519,7 +519,8 @@ class VoiceService : Service(), RecognitionListener {
       return
     }
 
-    val action = resolve(this, raw)
+    val action = if (Offline.task(raw) != null || Offline.note(raw) != null) null
+        else Guardian.command(raw) ?: resolve(this, raw)
     if (action != null) {
       val ui = review
       if (ui == null) {

@@ -1,10 +1,10 @@
-# Chanakya Astra X 10.2 • release checklist
+# Chanakya Astra X 10.3 • release checklist
 
 **Decision • Internal QA only.** The reference bundle is unsigned and contains no production origin. Rebuild it with the deployed account service before release. The preview APK is a separate app ID and cannot be submitted as the Play build.
 
 ## Day 1 • owner and service
 
-- Check the Play Console dashboard for production access, package ownership and the highest uploaded version code. This project uses ai.chanakya.astra.business and code 102. Confirm the app signing and upload identities.
+- Check the Play Console dashboard for production access, package ownership and the highest uploaded version code. This project uses ai.chanakya.astra.business and code 103. Confirm the app signing and upload identities.
 - Deploy the business service using business/README.md. Use an HTTPS domain, persistent database, private admin access, monitored support inbox and server-side secrets. Verify the Google OAuth callback, account deletion, consent, signed-out state and a real Gemini text and photo response. Keep keys out of chat and source control.
 - Review the privacy notice, account deletion page, data safety form, content rating, age audience, app access, ads declaration, billing and foreground-service declarations. Provide review instructions and access to gated flows. Verify microphone, screen capture and floating shortcut declarations match actual usage.
 - Rebuild via business/build-play.sh. Inspect the configured AAB, sign it with the registered upload key and start with Play internal testing.
