@@ -36,11 +36,12 @@ internal class VoskWake(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun listen(phrases: List<String> = VoiceControl.sounds, match: (String) -> Boolean = VoiceControl::wake, onSamples: (ShortArray,Int) -> Unit = { _,_ -> }, active: () -> Boolean): Boolean {
+    fun listen(phrases: List<String> = VoiceControl.sounds, match: (String) -> Boolean = VoiceControl::wake, onSamples: (ShortArray,Int) -> Unit = { _,_ -> }, finalOnly: Boolean = false, active: () -> Boolean): Boolean {
         val loaded = model ?: load().also { model = it }
         if (!active()) return false
         val grammar = JSONArray(phrases + "[unk]").toString()
         Recognizer(loaded, 16000f, grammar).use { decoder ->
+            if (finalOnly) decoder.setWords(true)
             val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT)
             check(min > 0)
@@ -57,9 +58,18 @@ internal class VoskWake(private val context: Context) {
                     check(n > 0)
                     onSamples(samples,n)
                     val final = decoder.acceptWaveForm(samples,n)
-                    val text = if (final) JSONObject(decoder.result).optString("text")
-                        else JSONObject(decoder.partialResult).optString("partial")
-                    if ((final || prior == text) && match(text)) return true
+                    if (finalOnly && !final) continue
+                    val data = JSONObject(if (final) decoder.result else decoder.partialResult)
+                    var text = data.optString(if (final) "text" else "partial")
+                    if (finalOnly && (text.endsWith("help") || text.endsWith("emergency"))) {
+                        val words = data.optJSONArray("result") ?: continue
+                        val word = words.optJSONObject(words.length()-1) ?: continue
+                        if (!Rescue.clearWord(word.optString("word"),word.optDouble("conf"),
+                                word.optDouble("end") - word.optDouble("start"))) {
+                            if (text.endsWith(" help")) text = text.removeSuffix(" help") else continue
+                        }
+                    }
+                    if ((final || (!finalOnly && prior == text)) && match(text)) return true
                     prior = if (final) "" else text
                 }
             } finally {

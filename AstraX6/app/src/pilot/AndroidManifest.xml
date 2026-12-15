@@ -3,7 +3,13 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.TURN_SCREEN_ON"/>
+    <uses-permission android:name="android.permission.SEND_SMS"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <application>
+        <activity android:name=".RescueSetup" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar"/>
+        <receiver android:name=".SosResult" android:exported="false"/>
         <activity android:name=".ShieldActivity" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar"/>
         <service android:name=".ChanakayaCallScreeningService" android:permission="android.permission.BIND_SCREENING_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.telecom.CallScreeningService"/></intent-filter>
@@ -12,7 +18,7 @@
             <intent-filter><action android:name="android.provider.Telephony.SMS_RECEIVED"/></intent-filter>
         </receiver>
         <service android:name=".LiveCallScamMonitor" android:foregroundServiceType="microphone" android:exported="false"/>
-        <service android:name=".ChanakayaVoiceService" android:foregroundServiceType="microphone" android:exported="false" android:stopWithTask="false"/>
+        <service android:name=".ChanakayaVoiceService" android:foregroundServiceType="microphone|location" android:exported="false" android:stopWithTask="false"/>
         <service android:name=".ChanakayaAccessibilityService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:label="@string/control_name" android:exported="true">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service_config"/>

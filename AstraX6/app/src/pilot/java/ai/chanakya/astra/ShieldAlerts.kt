@@ -67,6 +67,7 @@ class FakeSmsReceiver : BroadcastReceiver() {
             ShieldRules.Risk.SUSPECTED_FAKE_LINK -> "Alert! This message may contain a fake link. Do not click it."
             ShieldRules.Risk.SUSPECTED_FAKE -> "Alert! Possible fake message. Verify the sender before responding."
         }
+        SafetyLog.write(c,"Suspected fake SMS")
         val pending = goAsync()
         ShieldAlerts.warn(c, 1072, message) { pending.finish() }
     }

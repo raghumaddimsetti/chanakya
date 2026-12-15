@@ -427,6 +427,7 @@ class MainActivity : Activity() {
           else -> tr("Good evening", "శుభ సాయంత్రం", "शुभ संध्या")
         }
     label(hello + if (name.isBlank()) "" else ", " + name, 16, muted, true)
+    PilotHome.attach(this,body)
     val kin =
         when (prefs.getString("relationship", "Friend")) {
           "Brother" -> "అన్నయ్య"

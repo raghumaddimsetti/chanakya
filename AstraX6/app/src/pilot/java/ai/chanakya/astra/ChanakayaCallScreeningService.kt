@@ -54,6 +54,7 @@ class ChanakayaCallScreeningService : CallScreeningService() {
         open.remove(d)?.let { runCatching { getSystemService(WindowManager::class.java).removeViewImmediate(it) } }
         runCatching {
             respondToCall(d,CallResponse.Builder().setDisallowCall(reject).setRejectCall(reject).build())
+            if (reject) SafetyLog.write(this,"Blocked spam call")
         }
     }
 

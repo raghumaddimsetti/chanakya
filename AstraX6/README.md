@@ -1,3 +1,5 @@
+[Voice SOS, offline utilities and dashboard • 10.8 pilot](SOS_PILOT.md)
+
 [Scam Shield pilot setup and limitations](SCAM_SHIELD.md) • 10.7
 
 See [Vosk pilot setup and test limits](VOSK_PILOT.md) for version 10.6.

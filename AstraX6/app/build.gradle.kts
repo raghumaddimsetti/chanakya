@@ -1,6 +1,6 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android { namespace = "ai.chanakya.astra"; compileSdk = 36
- defaultConfig { applicationId = "ai.chanakya.astra.business"; minSdk = 26; targetSdk = 36; versionCode = 107; versionName = "10.7" }
+ defaultConfig { applicationId = "ai.chanakya.astra.business"; minSdk = 26; targetSdk = 36; versionCode = 108; versionName = "10.8" }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }; kotlinOptions { jvmTarget = "17" }
 }
 dependencies { implementation("com.google.mediapipe:tasks-genai:0.10.24") }
@@ -32,3 +32,4 @@ dependencies {
     add("pilotImplementation", "com.alphacephei:vosk-android:0.3.75@aar")
     add("pilotImplementation", "net.java.dev.jna:jna:5.18.1@aar")
 }
+dependencies { add("pilotImplementation","com.google.android.gms:play-services-location:21.3.0") }

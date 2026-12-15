@@ -19,6 +19,8 @@ class ChanakayaVoiceService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val wake by lazy { VoskWake(applicationContext) }
+    private val sos by lazy { SosDispatch(this) }
+    private var locate = false
     private val settings by lazy { getSharedPreferences("settings",0) }
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -27,7 +29,7 @@ class ChanakayaVoiceService : Service() {
     private var tts: TextToSpeech? = null
     private var recognizer: SpeechRecognizer? = null
     @Volatile private var active = false
-    private var turn = 0
+    @Volatile private var turn = 0
     private var retry = 0
     private var ready = false
     private var speechDone: ((Boolean) -> Unit)? = null
@@ -40,6 +42,15 @@ class ChanakayaVoiceService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "CANCEL_SOS") {
+            if (!active) stopSelf()
+            else if (sos.cancel(intent.getIntExtra("generation",-1))) {
+                tts?.stop()
+                speechDone=null
+                standby()
+            }
+            return START_NOT_STICKY
+        }
         if (intent?.action == "START" && OfflineWake.monitoring) { shutdown("Stop the live scam monitor first."); return START_NOT_STICKY }
         if (intent?.action != "START" || !allowed(Manifest.permission.RECORD_AUDIO)) {
             shutdown()
@@ -59,9 +70,21 @@ class ChanakayaVoiceService : Service() {
                 PendingIntent.FLAG_IMMUTABLE))
             .addAction(Notification.Action.Builder(null,"Stop",stop).build()).setOngoing(true).build()
         try {
-            startForeground(806,notification)
+            if (Build.VERSION.SDK_INT >= 29) {
+                val mic = if (Build.VERSION.SDK_INT >= 30)
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+                locate = Rescue.armed(this) && allowed(Manifest.permission.ACCESS_COARSE_LOCATION) &&
+                    getSystemService(android.location.LocationManager::class.java).isLocationEnabled
+                if (locate) locate = runCatching {
+                    startForeground(806,notification,mic or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                }.isSuccess
+                if (!locate) startForeground(806,notification,mic)
+            } else {
+                locate = allowed(Manifest.permission.ACCESS_COARSE_LOCATION)
+                startForeground(806,notification)
+            }
             check(!OfflineWake.monitoring && VoiceService.phase in listOf(VoicePhase.OFF,VoicePhase.ERROR) && GeminiLive.status == "Idle")
-            check(SpeechRecognizer.isRecognitionAvailable(this) && !low())
+            check(!low())
             active = true
             OfflineWake.active = true
             cpu = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Chanakaya:WakeAudio").apply {
@@ -83,7 +106,7 @@ class ChanakayaVoiceService : Service() {
     private val monitor = object: Runnable {
         override fun run() {
             if (!active) return
-            if (low() || !allowed(Manifest.permission.RECORD_AUDIO)) return shutdown()
+            if ((low() && !sos.pending) || !allowed(Manifest.permission.RECORD_AUDIO)) return shutdown()
             cpu?.acquire(1800000)
             main.postDelayed(this,60000)
         }
@@ -97,16 +120,31 @@ class ChanakayaVoiceService : Service() {
             if (audio.mode != AudioManager.MODE_NORMAL) return@postDelayed standby(2000)
             if (!allowed(Manifest.permission.RECORD_AUDIO)) return@postDelayed shutdown()
             worker.execute {
-                val match = runCatching { wake.listen { active && audio.mode == AudioManager.MODE_NORMAL } }
+                var emergency = false
+                val armed = Rescue.armed(this)
+                val phrases = VoiceControl.sounds + if (armed)
+                    VoiceControl.sounds.map { "$it help" } + listOf("emergency","emergency exit","where is the emergency exit","emergency contacts","no emergency","not an emergency","emergency number","call emergency","this is an emergency","hello","thank you","help")
+                    else emptyList()
+                val match = runCatching {
+                    wake.listen(phrases, { text ->
+                        emergency = armed && Rescue.trigger(text)
+                        emergency || VoiceControl.wake(text)
+                    }, finalOnly = armed) { active && id == turn && audio.mode == AudioManager.MODE_NORMAL }
+                }
                 main.post {
                     if (!active || id != turn) return@post
                     when {
                         match.isFailure -> if (++retry <= 3) standby(2000) else shutdown("Vosk model or microphone unavailable")
-                        match.getOrNull() != true || muted() -> standby(1000)
+                        match.getOrNull() == true && emergency -> { wakeScreen(); emergencyCountdown() }
+                        match.getOrNull() != true -> standby(1000)
+                        muted() -> { wakeScreen(); offlineCommand() }
                         else -> {
                             retry = 0
                             wakeScreen()
-                            speak("Yes, cheppandi") { listen { command(it) } }
+                            speak("Yes, cheppandi") {
+                                if (!ContextDesk.online(this) || !SpeechRecognizer.isRecognitionAvailable(this)) offlineCommand()
+                                else listen { command(it) }
+                            }
                         }
                     }
                 }
@@ -187,7 +225,54 @@ class ChanakayaVoiceService : Service() {
         } catch (_: Exception) { finish(null) }
     }
 
+    private fun offlineCommand() {
+        val id = ++turn
+        val until = SystemClock.elapsedRealtime()+10000L
+        worker.execute {
+            var heard = ""
+            val grammar = DailyVoice.utility + DailyVoice.alarmWords + listOf("help","emergency","stop listening","hello")
+            val found = runCatching {
+                wake.listen(grammar,{ value ->
+                    heard = value.trim()
+                    heard in grammar && heard!="hello"
+                },finalOnly=true) { active && turn==id && SystemClock.elapsedRealtime()<until }
+            }.getOrDefault(false)
+            main.post {
+                if (active && turn==id) {
+                    if (found) command(heard) else standby()
+                }
+            }
+        }
+    }
+
+    private fun emergencyCountdown() {
+        if (!sos.begin(locate) { standby(12000) }) {
+            speak("SOS unavailable. Check your emergency setup or call for help directly.")
+            return
+        }
+        val id=++turn
+        if (!muted()) tts?.speak("SOS in ten seconds. Say cancel to stop.",TextToSpeech.QUEUE_FLUSH,null,"sos")
+        main.postDelayed({
+            if(!active || turn!=id || !sos.pending) return@postDelayed
+            worker.execute {
+                val cancel = runCatching {
+                    wake.listen(listOf("cancel","stop","hello"),{it=="cancel" || it=="stop"}) {
+                        active && turn==id && audio.mode==AudioManager.MODE_NORMAL
+                    }
+                }.getOrDefault(false)
+                main.post {
+                    if(active && turn==id && cancel && sos.cancel()) speak("SOS cancelled.")
+                }
+            }
+        },3500)
+    }
+
     private fun command(text: String) {
+        if (Rescue.trigger(text) || Commands.normalize(text) in setOf("help","హెల్ప్")) return emergencyCountdown()
+        DailyVoice.handle(this,text)?.let { result ->
+            if (Finder.playing) standby(30500) else speak(result)
+            return
+        }
         if (Commands.stop(text)) return shutdown()
         if (!screenReady()) return speak("Please unlock your phone and ask again.")
         when (val request = VoiceControl.parse(text)) {
@@ -289,6 +374,8 @@ class ChanakayaVoiceService : Service() {
 
     override fun onDestroy() {
         active = false
+        sos.cancel()
+        Finder.stop()
         OfflineWake.active = false
         ++turn
         main.removeCallbacksAndMessages(null)
