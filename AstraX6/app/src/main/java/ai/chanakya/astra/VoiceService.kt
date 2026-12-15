@@ -90,6 +90,79 @@ class VoiceService : Service(), RecognitionListener {
   private var wakeMic: WakeMic? = null
   private var standby = false
   private var waiting = false
+  private var callTarget: VoiceCalls.Target? = null
+  private var callStart = -1L
+
+  private fun unlocked() = !getSystemService(KeyguardManager::class.java).isDeviceLocked
+  private fun callsEnabled() = getSharedPreferences("settings", 0).getBoolean("voiceCalls", false) &&
+      checkSelfPermission(android.Manifest.permission.CALL_PHONE) ==
+          android.content.pm.PackageManager.PERMISSION_GRANTED
+
+  private fun prepareCall(action: Action.Smart) {
+    thinking = true
+    show(VoicePhase.THINKING)
+    Thread {
+      val target = runCatching { VoiceCalls.lookup(this, action.who) }.getOrNull()
+      handler.post {
+        if (!running) return@post
+        thinking = false
+        if (!unlocked()) {
+          awake = false
+          schedule(400)
+        } else if (target == null || !callsEnabled()) {
+          dispatch(action)
+        } else if (!ready || !audible()) {
+          dispatch(action)
+        } else {
+          callTarget = target
+          callStart = -1L
+          waiting = true
+          awake = true
+          val digits = target.number.takeLast(4).toList().joinToString(" ")
+          val person = when (target.name) {
+            "nanna" -> if (lang == "te-IN") "నాన్న" else "Dad"
+            "amma" -> if (lang == "te-IN") "అమ్మ" else "Mom"
+            else -> target.name
+          }
+          say(when (lang) {
+            "te-IN" -> "$person, చివరి అంకెలు $digits. కాల్ చేయాలా? అవును లేదా వద్దు అని చెప్పండి."
+            "hi-IN" -> "$person, आखिरी अंक $digits. कॉल करें? हाँ या नहीं बोलें।"
+            else -> "Call $person, ending in $digits? Say yes or no."
+          })
+        }
+      }
+    }.start()
+  }
+
+  private fun answerCall(reply: String) {
+    val target = callTarget ?: return
+    callTarget = null
+    val allowed = callStart >= 0 && callsEnabled() &&
+        VoiceCalls.approved(reply, SystemClock.elapsedRealtime() - callStart, !unlocked())
+    callStart = -1L
+    if (!allowed) {
+      if (Commands.stop(reply)) stopSelf()
+      else say(when (lang) {
+        "te-IN" -> "కాల్ రద్దు చేశాను."
+        "hi-IN" -> "कॉल रद्द कर दी।"
+        else -> "Call cancelled."
+      })
+      return
+    }
+    try {
+      val telecom = getSystemService(android.telecom.TelecomManager::class.java)
+      if (checkSelfPermission(android.Manifest.permission.CALL_PHONE) !=
+          android.content.pm.PackageManager.PERMISSION_GRANTED || !unlocked() || telecom == null) {
+        stopSelf()
+        return
+      }
+      recognizer?.cancel()
+      telecom.placeCall(android.net.Uri.fromParts("tel", target.number, null), Bundle())
+      stopSelf()
+    } catch (_: Exception) {
+      say("Unable to call. Check SIM and Phone permission.")
+    }
+  }
   private var lock: PowerManager.WakeLock? = null
   private var dedicated: WakeEngine? = null
   private var lastTurn = 0L
@@ -131,6 +204,7 @@ class VoiceService : Service(), RecognitionListener {
       player?.release()
       player = null
       activeSpeech = null
+      callTarget = null
       spokenText = ""
       tts?.stop()
       speaking = false
@@ -304,7 +378,12 @@ class VoiceService : Service(), RecognitionListener {
       if (!running || id == null || activeSpeech != id) return@post
       activeSpeech = null
       speaking = false
-      if (failed) captionIfUnlocked(spokenText)
+      if (callTarget != null) {
+        if (failed || !unlocked()) {
+          callTarget = null
+          if (standby) awake = false
+        } else callStart = SystemClock.elapsedRealtime()
+      } else if (failed) captionIfUnlocked(spokenText)
       spokenText = ""
       afterSpeech()
     }
@@ -319,6 +398,7 @@ class VoiceService : Service(), RecognitionListener {
 
   private val deadline = Runnable {
     if (running && !thinking && !speaking) {
+      callTarget = null
       if (standby) awake = false
       runCatching { recognizer?.cancel() }
       schedule(500)
@@ -365,7 +445,7 @@ class VoiceService : Service(), RecognitionListener {
         dedicated?.start()
         return
       }
-      handler.postDelayed(deadline, if (ContextDesk.save(this)) 15000 else 30000)
+      handler.postDelayed(deadline, if (callTarget != null) 15000L else if (ContextDesk.save(this)) 15000 else 30000)
       recognizer?.startListening(
           Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
               .putExtra(
@@ -469,6 +549,7 @@ class VoiceService : Service(), RecognitionListener {
     if (!running || speaking || thinking) return
     var raw =
         b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+    if (callTarget != null) { answerCall(raw); return }
     if (raw.isBlank()) {
       schedule(800)
       return
@@ -522,47 +603,10 @@ class VoiceService : Service(), RecognitionListener {
     val action = if (Offline.task(raw) != null || Offline.note(raw) != null) null
         else Guardian.command(raw) ?: resolve(this, raw)
     if (action != null) {
-      val ui = review
-      if (ui == null) {
-        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.areNotificationsEnabled()) {
-          pending = action
-          validUntil = SystemClock.elapsedRealtime() + 60000
-          val launch =
-              Intent(this, MainActivity::class.java)
-                  .setAction("astra.review")
-                  .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-          val tap =
-              PendingIntent.getActivity(
-                  this,
-                  92,
-                  launch,
-                  PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-          nm.notify(
-              92,
-              Notification.Builder(this, "voice")
-                  .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                  .setContentTitle("Review voice request")
-                  .setContentText("Tap within one minute to confirm or cancel.")
-                  .setContentIntent(tap)
-                  .setTimeoutAfter(60000)
-                  .setAutoCancel(true)
-                  .setVisibility(Notification.VISIBILITY_SECRET)
-                  .build())
-          Handler(Looper.getMainLooper())
-              .postDelayed(
-                  { if (SystemClock.elapsedRealtime() >= validUntil) pending = null }, 60100)
-          say(
-              if (lang == "te-IN") "నిర్ధారించడానికి నోటిఫికేషన్ నొక్కండి"
-              else "Tap the notification to review.")
-        } else say("Open Chanakya to confirm this action.")
-        return
-      }
-      ui(action)
-      if (standby) {
-        awake = false
-        schedule(800)
-      } else stopSelf()
+      if (action is Action.Smart && action.kind == "Call" && callsEnabled() &&
+          action.who.isNotBlank() && Smart.number(action.who) == null) {
+        prepareCall(action)
+      } else dispatch(action)
       return
     }
     if (Smart.sensitive(raw) &&
@@ -634,9 +678,55 @@ class VoiceService : Service(), RecognitionListener {
         .start()
   }
 
+  private fun dispatch(action: Action) {
+      val ui = review
+      if (ui == null) {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.areNotificationsEnabled()) {
+          pending = action
+          validUntil = SystemClock.elapsedRealtime() + 60000
+          val launch =
+              Intent(this, MainActivity::class.java)
+                  .setAction("astra.review")
+                  .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+          val tap =
+              PendingIntent.getActivity(
+                  this,
+                  92,
+                  launch,
+                  PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+          nm.notify(
+              92,
+              Notification.Builder(this, "voice")
+                  .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                  .setContentTitle("Review voice request")
+                  .setContentText("Tap within one minute to confirm or cancel.")
+                  .setContentIntent(tap)
+                  .setTimeoutAfter(60000)
+                  .setAutoCancel(true)
+                  .setVisibility(Notification.VISIBILITY_SECRET)
+                  .build())
+          Handler(Looper.getMainLooper())
+              .postDelayed(
+                  { if (SystemClock.elapsedRealtime() >= validUntil) pending = null }, 60100)
+          say(
+              if (lang == "te-IN") "నిర్ధారించడానికి నోటిఫికేషన్ నొక్కండి"
+              else "Tap the notification to review.")
+        } else say("Open Chanakya to confirm this action.")
+        return
+      }
+      ui(action)
+      if (standby) {
+        awake = false
+        schedule(800)
+      } else stopSelf()
+      return
+    }
+
   override fun onError(e: Int) {
     handler.removeCallbacks(deadline)
     if (!running || speaking || thinking) return
+    if (callTarget != null) { callTarget = null; if (standby) awake = false }
     if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
         e == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
         e == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
@@ -680,6 +770,7 @@ class VoiceService : Service(), RecognitionListener {
     voiceStart = 0L
     if (phase != VoicePhase.ERROR) show(VoicePhase.OFF)
     running = false
+    callTarget = null
     activeSpeech = null
     spokenText = ""
     handler.removeCallbacksAndMessages(null)

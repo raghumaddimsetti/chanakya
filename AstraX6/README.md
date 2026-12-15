@@ -1,11 +1,17 @@
+# Chanakya Astra X 10.4 • hands-free actions
+
+Install over the matching 10.3 preview. Use Profile → Voice calls → Enable calls with spoken confirmation. Allow Phone permission and optionally Contacts for exact name lookup. To avoid broad contact access, choose Set Dad, Mom or another nickname, unlock, add Dad and select one phone number. Say Call Dad, wait for the final four digits, then say yes or అవును within 15 seconds. Unrecognized replies cancel. Requires an unlocked phone and audible speech. Other people nearby can answer. Disable the feature in Profile when unsuitable. Calling stops the voice session.
+
+The app skips its own review dialog for time-specific alarms, timers and supported app launches. The Android clock, background restrictions and SIM selection may still require a tap. Shared messages and spending still require review. Direct voice and standby show their microphone explanations once per mode. Play release code 104. See PLAY_RELEASE.md.
+
 # Chanakya Astra X 10.3 • daily assistant preview
 
 The Home microphone accepts commands on compatible Android speech devices. The local Chat field also accepts a wake prefix. Tap Try a command, select a sample, edit and press Run. The selection alone performs no action.
 
 | Try | Expected result |
 | --- | --- |
-| హే చాణక్య, ఉదయం ౬:౩౦ కి అలారం పెట్టు | Review 06:30, then open Clock for the next occurrence |
-| 25 నిమిషాల టైమర్ పెట్టు | Review a 25-minute timer |
+| హే చాణక్య, ఉదయం ౬:౩౦ కి అలారం పెట్టు | Send 06:30 to Clock for the next occurrence |
+| 25 నిమిషాల టైమర్ పెట్టు | Send a 25-minute timer request to Clock |
 | టాస్క్ జోడించు Read chapter 2 | Save a task on the device |
 | ఈరోజు కిరాణాకి ₹450 ఖర్చు చేశాను | Unlock, review Food and explicitly save |
 | ఈ నెల ఖర్చు ఎంత? | Unlock and view the monthly expense breakdown |

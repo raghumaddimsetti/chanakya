@@ -32,10 +32,15 @@ object Smart {
   fun alias(s: String) =
       when (val a = Routines.key(s)) {
         "అమ్మ",
+        "mummy",
+        "माँ",
         "mom",
         "mother" -> "amma"
         "నాన్న",
         "dad",
+        "daddy",
+        "డాడీ",
+        "पापा",
         "father" -> "nanna"
         "teacher" -> "sir"
         "office contact" -> "manager"
@@ -48,7 +53,7 @@ object Smart {
           RegexOption.IGNORE_CASE)
   val suffix =
       Regex(
-          "^(?:నా |my )?(.+?)(?: కి| కు|కి|కు| ki| ku)? (call|sms|message|whatsapp|కాల్|మెసేజ్)(?: chey[iy]?| చేయి| చెయ్| చేయండి| పెట్టు)?$",
+          "^(?:నా |my )?(.+?)(?: కి| కు|కి|కు| ki| ku)? (call|sms|message|whatsapp|కాల్|మెసేజ్)(?: chey[iy]?| chay| చేయి| చెయ్| చేయండి| పెట్టు)?$",
           RegexOption.IGNORE_CASE)
 
   fun parse(raw: String): Action.Smart? {

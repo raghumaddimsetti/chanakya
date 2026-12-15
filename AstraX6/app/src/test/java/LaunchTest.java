@@ -73,7 +73,7 @@ public class LaunchTest {
      ai.chanakya.astra.Brain.INSTANCE.setSession(new ai.chanakya.astra.Brain.Session());
    }
  }
- @Test public void localAlarmNeedsReview() {
+ @Test public void localAlarmSkipsReview() {
    try(var controller = Robolectric.buildActivity(MainActivity.class)){
      MainActivity a=controller.get();
      a.setTheme(android.R.style.Theme_Material_NoActionBar);
@@ -81,12 +81,18 @@ public class LaunchTest {
      find(a,"Chat").performClick();
      ((android.widget.EditText)find(a,"Type a local command")).setText("హే చాణక్య, ఉదయం ౬:౩౦ కి అలారం పెట్టు");
      find(a,"Run").performClick();
-     android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
-     assertTrue(dialog.isShowing());
-     assertTrue(org.robolectric.Shadows.shadowOf(dialog).getMessage().toString().contains("06:30"));
-     dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick();
-     org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-     assertFalse(dialog.isShowing());
+     android.content.Intent sent=org.robolectric.Shadows.shadowOf(a).getNextStartedActivity();
+     assertNotNull(sent);
+     assertEquals(android.provider.AlarmClock.ACTION_SET_ALARM,sent.getAction());
+     assertEquals(6,sent.getIntExtra(android.provider.AlarmClock.EXTRA_HOUR,-1));
+     assertEquals(30,sent.getIntExtra(android.provider.AlarmClock.EXTRA_MINUTES,-1));
+     assertTrue(sent.getBooleanExtra(android.provider.AlarmClock.EXTRA_SKIP_UI,false));
+     ((android.widget.EditText)find(a,"Type a local command")).setText("25 నిమిషాల టైమర్ పెట్టు");
+     find(a,"Run").performClick();
+     android.content.Intent timer=org.robolectric.Shadows.shadowOf(a).getNextStartedActivity();
+     assertEquals(android.provider.AlarmClock.ACTION_SET_TIMER,timer.getAction());
+     assertEquals(1500,timer.getIntExtra(android.provider.AlarmClock.EXTRA_LENGTH,-1));
+     assertTrue(timer.getBooleanExtra(android.provider.AlarmClock.EXTRA_SKIP_UI,false));
    }
  }
  @Test public void teluguGuardian() {
@@ -101,6 +107,32 @@ public class LaunchTest {
      android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
      assertTrue(org.robolectric.Shadows.shadowOf(dialog).getMessage().toString().startsWith("అధిక ప్రమాదం"));
    }
+ }
+ @Test public void spokenApprovalPlacesOneSimulatedCall() throws Exception {
+   ai.chanakya.astra.VoiceService service=Robolectric.buildService(ai.chanakya.astra.VoiceService.class).create().get();
+   org.robolectric.Shadows.shadowOf(service.getApplication()).grantPermissions(android.Manifest.permission.CALL_PHONE);
+   service.getSharedPreferences("settings",0).edit().putBoolean("voiceCalls",true).commit();
+   org.robolectric.shadows.ShadowTelecomManager calls=org.robolectric.Shadows.shadowOf(
+       service.getSystemService(android.telecom.TelecomManager.class));
+   calls.setCallPhonePermission(true);
+   set(service,"running",true);
+   set(service,"callTarget",new ai.chanakya.astra.VoiceCalls.Target("Dad","+12025550123"));
+   set(service,"callStart",android.os.SystemClock.elapsedRealtime());
+   android.os.Bundle results=new android.os.Bundle();
+   results.putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION,
+       new java.util.ArrayList<>(java.util.Collections.singletonList("అవును")));
+   assertTrue(calls.getAllOutgoingCalls().isEmpty());
+   service.onResults(results);
+   assertEquals("tel",calls.getOnlyOutgoingCall().address.getScheme());
+   assertEquals("+12025550123",calls.getOnlyOutgoingCall().address.getSchemeSpecificPart());
+   java.lang.reflect.Field pending=service.getClass().getDeclaredField("callTarget");
+   pending.setAccessible(true);
+   assertNull(pending.get(service));
+ }
+ private void set(Object target,String key,Object value) throws Exception {
+   java.lang.reflect.Field field=target.getClass().getDeclaredField(key);
+   field.setAccessible(true);
+   field.set(target,value);
  }
  android.view.View find(MainActivity a,String label){
     java.util.ArrayList<android.view.View> views=new java.util.ArrayList<>();

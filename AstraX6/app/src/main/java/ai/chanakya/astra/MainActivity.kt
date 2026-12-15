@@ -132,7 +132,12 @@ class MainActivity : Activity() {
       if (prefs.getBoolean("caller5", false)) callerGate()
     }
     VoiceService.caption = { info("Chanakya", it) }
-    VoiceService.review = { action -> reviewAction(action) }
+    VoiceService.review = { action ->
+      if (action is Action.Smart && action.kind == "Call" &&
+          !prefs.getBoolean("voiceCalls", false) && Smart.number(action.who) == null)
+          voiceCallSetup(action)
+      else reviewAction(action)
+    }
     if (intent.action == "astra.review") {
       intent.action = null
       VoiceService.takePending()?.let { reviewAction(it) } ?: toast("Request expired.")
@@ -562,6 +567,12 @@ class MainActivity : Activity() {
       return
     }
     direct = now
+    val disclosure = if (now) "directVoiceExplained" else "standbyExplained"
+    if (prefs.getBoolean(disclosure, false) &&
+        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+      startVoice()
+      return
+    }
     AlertDialog.Builder(this)
         .setTitle(if (now) "Speak now" else "Voice standby")
         .setMessage(
@@ -572,6 +583,7 @@ class MainActivity : Activity() {
                     "Standby stays on after you leave the app. Follow-up mode, if enabled, listens for another request for 15 seconds after replies. Battery use increases. Voice stops at 5% battery when unplugged. Locked mode only answers time, date and arithmetic. ") +
                 "With AI configured, unmatched requests while unlocked go to Gemini. Stop from the notification.")
         .setPositiveButton("Continue") { _, _ ->
+          prefs.edit().putBoolean(disclosure, true).apply()
           val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
           if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
           if (permissions.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED })
@@ -606,6 +618,18 @@ class MainActivity : Activity() {
               "log8",
               (recent + prefs.getString("log8", "").orEmpty().lines()).take(30).joinToString("\n"))
           .apply()
+    }
+    if (r == 206) {
+      toast(if (g.firstOrNull() == PackageManager.PERMISSION_GRANTED) "Contact lookup enabled." else "Use a saved nickname instead.")
+      return
+    }
+    if (r == 205) {
+      val ok = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+      prefs.edit().putBoolean("voiceCalls", ok).apply()
+      toast(if (ok) tr("Voice calls enabled. Say Call Dad again.", "వాయిస్ కాల్స్ ఆన్ అయ్యాయి. మళ్లీ కాల్ డాడ్ అనండి.", "वॉइस कॉल चालू। फिर से Call Dad बोलें।")
+          else "Phone permission is off. Dialer mode remains available.")
+      if (page == 2) render(2)
+      return
     }
     if (r == 130) {
       if (g.firstOrNull() == 0) lookup() else pickPerson()
@@ -859,6 +883,11 @@ class MainActivity : Activity() {
       java.io.File(noBackupFilesDir, "wall.jpg").delete()
       wall = null
       render(2)
+    }
+    button(tr("Voice calls", "వాయిస్ కాల్స్", "वॉइस कॉल") + "   ·   " +
+        if (prefs.getBoolean("voiceCalls", false) &&
+            checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) "ON" else "OFF") {
+      voiceCallSetup()
     }
     button("Voice check") { voiceHelp() }
     label("Assistant language", 15, blue)
@@ -1579,6 +1608,31 @@ class MainActivity : Activity() {
   }
 
   private fun reviewAction(action: Action) {
+    if (action is Action.Alarm || action is Action.Timer || action is Action.Launch) {
+      if (getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked) {
+        toast("Unlock the phone and repeat the request.")
+        return
+      }
+      val request = when (action) {
+        is Action.Alarm -> Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+            .putExtra(android.provider.AlarmClock.EXTRA_HOUR, action.hour)
+            .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, action.minute)
+            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+        is Action.Timer -> Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+            .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, action.minutes * 60)
+            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+        is Action.Launch -> packageManager.getLaunchIntentForPackage(action.pkg)
+        else -> null
+      }
+      try {
+        if (request == null) toast("App is not installed.")
+        else {
+          startActivity(request)
+          if (action !is Action.Launch) toast(tr("Request sent to Clock.", "క్లాక్ యాప్‌కి పంపాను.", "घड़ी ऐप को अनुरोध भेजा।"))
+        }
+      } catch (_: Exception) { toast("No compatible app available.") }
+      return
+    }
     if (action is Action.Smart) {
       smart(action)
       return
@@ -1608,21 +1662,6 @@ class MainActivity : Activity() {
               }
               val intent =
                   when (action) {
-                    is Action.Alarm ->
-                        Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
-                            .putExtra(android.provider.AlarmClock.EXTRA_HOUR, action.hour)
-                            .putExtra(
-                                android.provider.AlarmClock.EXTRA_MINUTES,
-                                action.minute,
-                            )
-                            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, false)
-                    is Action.Timer ->
-                        Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
-                            .putExtra(
-                                android.provider.AlarmClock.EXTRA_LENGTH,
-                                action.minutes * 60,
-                            )
-                            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, false)
                     is Action.Dial ->
                         Intent(
                             Intent.ACTION_DIAL,
@@ -1633,7 +1672,6 @@ class MainActivity : Activity() {
                             .setType("text/plain")
                             .setPackage("com.whatsapp")
                             .putExtra(Intent.EXTRA_TEXT, action.message)
-                    is Action.Launch -> packageManager.getLaunchIntentForPackage(action.pkg)
                     else -> null
                   }
               try {
@@ -2704,6 +2742,42 @@ class MainActivity : Activity() {
 
   private var training: WakeMic? = null
   private var trainingDialog: AlertDialog? = null
+
+  private fun voiceCallSetup(first: Action.Smart? = null) {
+    val enabled = prefs.getBoolean("voiceCalls", false) &&
+        checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+    val contacts = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+    val options = mutableListOf(
+        if (enabled) "Turn off voice calls" else "Enable calls with spoken confirmation",
+        "Set Dad, Mom or another nickname")
+    if (!contacts) options.add("Allow exact contact lookup")
+    if (first != null) options.add("Use dialer this time")
+    choose(tr(
+        "Phone permission lets Chanakya call after you say yes. Contacts access is optional for saved nicknames. Only use voice calls where others cannot answer for you.",
+        "కాల్ చేయడానికి ఫోన్ అనుమతి కావాలి. పేరు, నంబర్ చివరి అంకెలు విని అవును అనండి. దగ్గరలో ఇతరులు సమాధానం చెప్పగలిగితే వాడకండి.",
+        "कॉल के लिए फ़ोन की अनुमति दें। नाम और आखिरी अंक सुनकर हाँ बोलें। पास के लोग भी जवाब दे सकते हैं।"), options) { i ->
+      when (i) {
+        0 -> if (enabled) {
+          prefs.edit().putBoolean("voiceCalls", false).apply()
+          if (page == 2) render(2)
+        } else {
+          val permissions = mutableListOf(Manifest.permission.CALL_PHONE)
+          if (!contacts && runCatching { book().length() == 0 }.getOrDefault(false))
+              permissions.add(Manifest.permission.READ_CONTACTS)
+          val needed = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+          if (needed.isEmpty()) {
+            prefs.edit().putBoolean("voiceCalls", true).apply()
+            toast("Voice calls enabled. Repeat your call request.")
+            if (page == 2) render(2)
+          } else requestPermissions(needed.toTypedArray(), 205)
+        }
+        1 -> Advanced.unlock(this, 135)
+        else -> if (options[i] == "Allow exact contact lookup")
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 206)
+          else if (first != null) person(first)
+      }
+    }
+  }
 
   private fun voiceHelp() {
     val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

@@ -1,10 +1,10 @@
-# Chanakya Astra X 10.3 • release checklist
+# Chanakya Astra X 10.4 • release checklist
 
 **Decision • Internal QA only.** The reference bundle is unsigned and contains no production origin. Rebuild it with the deployed account service before release. The preview APK is a separate app ID and cannot be submitted as the Play build.
 
 ## Day 1 • owner and service
 
-- Check the Play Console dashboard for production access, package ownership and the highest uploaded version code. This project uses ai.chanakya.astra.business and code 103. Confirm the app signing and upload identities.
+- Check the Play Console dashboard for production access, package ownership and the highest uploaded version code. This project uses ai.chanakya.astra.business and code 104. Confirm the app signing and upload identities.
 - Deploy the business service using business/README.md. Use an HTTPS domain, persistent database, private admin access, monitored support inbox and server-side secrets. Verify the Google OAuth callback, account deletion, consent, signed-out state and a real Gemini text and photo response. Keep keys out of chat and source control.
 - Review the privacy notice, account deletion page, data safety form, content rating, age audience, app access, ads declaration, billing and foreground-service declarations. Provide review instructions and access to gated flows. Verify microphone, screen capture and floating shortcut declarations match actual usage.
 - Rebuild via business/build-play.sh. Inspect the configured AAB, sign it with the registered upload key and start with Play internal testing.
@@ -25,3 +25,8 @@
 **Description** Organize tasks and notes, check the time and calculate on your phone. Try study tools, focus sessions and a daily briefing. Choose how Chanakya addresses you. Voice features require a compatible Android speech service and language pack. Optional cloud AI uses a signed-in account and internet access. Review AI answers before relying on them. Daily limits apply.
 
 **Release notes** Updated Android 16 navigation, added AI feedback and made account deletion easier to find.
+
+
+## Voice call device checks
+
+Verify first-time permission refusal, saved nicknames without contacts access, duplicate contacts, locked screen, silence, negative responses and the SIM picker. Use only a consenting test recipient. Update the privacy notice and Play disclosures for the Phone and optional Contacts permissions. Test alarms with an installed Clock application and check the actual saved time.
