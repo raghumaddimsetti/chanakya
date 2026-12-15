@@ -71,6 +71,17 @@ class MainActivity : Activity() {
         else -> en
       }
 
+  private fun wallpaperBitmap(decode: (android.graphics.BitmapFactory.Options) -> android.graphics.Bitmap?): android.graphics.Bitmap? {
+    val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    decode(options)
+    if (options.outWidth <= 0 || options.outHeight <= 0) return null
+    val longest = maxOf(options.outWidth, options.outHeight)
+    options.inJustDecodeBounds = false
+    options.inSampleSize = 1
+    while (longest / options.inSampleSize > 2048) options.inSampleSize *= 2
+    return decode(options)
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -78,8 +89,8 @@ class MainActivity : Activity() {
     Brain.preference = runCatching { Vault.get(this, "ai_preference").orEmpty() }.getOrDefault("")
     Brain.profile = runCatching { Vault.get(this, "profile").orEmpty() }.getOrDefault("")
     Brain.facts = runCatching { Vault.get(this, "facts").orEmpty() }.getOrDefault("")
-    wall =
-        android.graphics.BitmapFactory.decodeFile(java.io.File(noBackupFilesDir, "wall.jpg").path)
+    val file = java.io.File(noBackupFilesDir, "wall.jpg")
+    if (file.isFile) wall = wallpaperBitmap { android.graphics.BitmapFactory.decodeFile(file.path, it) }
     direct = savedInstanceState?.getBoolean("direct") ?: false
     render(savedInstanceState?.getInt("tab") ?: if (intent.action == "astra.life") 9 else 0)
   }
@@ -139,8 +150,8 @@ class MainActivity : Activity() {
     super.onStop()
   }
 
-  override fun onStart() {
-    super.onStart()
+  override fun onRestart() {
+    super.onRestart()
     if (page == 0) render(0)
   }
 
@@ -212,8 +223,6 @@ class MainActivity : Activity() {
   private fun render(index: Int) {
     business7.visit(index)
     page = index
-    if (Build.VERSION.SDK_INT >= 30)
-        window.insetsController?.setSystemBarsAppearance(if (themeId == 5) 24 else 0, 24)
     GeminiLive.observer = null
     VoiceService.observer = null
     timer?.cancel()
@@ -294,6 +303,14 @@ class MainActivity : Activity() {
     }
     root.addView(bar, -1, -2)
     setContentView(root)
+    // A cold start has no attached decor window yet.
+    if (Build.VERSION.SDK_INT >= 30) {
+      root.post {
+        if (root.isAttachedToWindow && !isDestroyed) {
+          root.windowInsetsController?.setSystemBarsAppearance(if (themeId == 5) 24 else 0, 24)
+        }
+      }
+    }
     if (page == 0) {
       label("CHANAKYA", 19, ink6, true).apply {
         letterSpacing = .23f
@@ -1236,13 +1253,9 @@ class MainActivity : Activity() {
                               Advanced.image(this, data),
                               android.util.Base64.DEFAULT,
                           )
-                      val bmp =
-                          requireNotNull(
-                              android.graphics.BitmapFactory.decodeByteArray(
-                                  bytes,
-                                  0,
-                                  bytes.size,
-                              ))
+                      val bmp = requireNotNull(wallpaperBitmap {
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it)
+                      })
                       java.io.File(noBackupFilesDir, "wall.jpg").writeBytes(bytes)
                       runOnUiThread {
                         if (!isDestroyed) {

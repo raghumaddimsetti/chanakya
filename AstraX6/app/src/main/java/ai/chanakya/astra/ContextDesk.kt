@@ -169,11 +169,16 @@ object ContextDesk {
           level(c) in 0..15 ||
           c.getSystemService(PowerManager::class.java).isPowerSaveMode
 
-  fun online(c: Context) =
-      c.getSystemService(ConnectivityManager::class.java).run {
-        getNetworkCapabilities(activeNetwork)
-            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-      }
+  fun online(c: Context): Boolean {
+    val manager = c.getSystemService(ConnectivityManager::class.java) ?: return false
+    return try {
+      val network = manager.activeNetwork ?: return false
+      manager.getNetworkCapabilities(network)
+          ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    } catch (_: SecurityException) {
+      false
+    }
+  }
 
   fun headset(c: Context) =
       c.getSystemService(AudioManager::class.java)

@@ -1,6 +1,6 @@
-# Chanakya Astra X 8.0 • Android pilot
+# Chanakya Astra X 8.1 • Android pilot
 
-Update the supplied 7.0 test APK in place. Back up important records first. Do not uninstall the earlier test APK. This is a test channel, separate from Play and earlier Smart Desk builds. No subscription checkout runs in the pilot.
+The recovery APK installs separately. Keep V8 installed to retain its local data. No records or permissions transfer automatically. Build with ./gradlew -Precovery :app:assemblePilotDebug and run ./gradlew :app:testPilotDebugUnitTest for the launch test. The default pilot keeps its original application ID and requires the original signing key for updates.
 
 ## Explore the update
 
