@@ -129,6 +129,24 @@ public class LaunchTest {
    pending.setAccessible(true);
    assertNull(pending.get(service));
  }
+ @Test public void screenOffWakeRearmsAndStops() throws Exception {
+   ai.chanakya.astra.VoiceService service=Robolectric.buildService(ai.chanakya.astra.VoiceService.class).create().get();
+   org.robolectric.Shadows.shadowOf(service.getSystemService(android.os.PowerManager.class)).setIsInteractive(false);
+   set(service,"running",true);
+   set(service,"standby",true);
+   java.lang.reflect.Field awake=service.getClass().getDeclaredField("awake");
+   awake.setAccessible(true);
+   android.os.Bundle results=new android.os.Bundle();
+   for(String phrase:new String[]{"noise","Chanaka","Call Dad","చాణక్య","standby","Chanakya"}) {
+     results.putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION,
+         new java.util.ArrayList<>(java.util.Collections.singletonList(phrase)));
+     service.onResults(results);
+     assertEquals(phrase,ai.chanakya.astra.Commands.INSTANCE.activation(phrase)!=null,awake.getBoolean(service));
+   }
+   assertEquals(android.app.Service.START_STICKY,service.onStartCommand(new android.content.Intent("INTERRUPT"),0,2));
+   assertEquals(android.app.Service.START_NOT_STICKY,service.onStartCommand(new android.content.Intent("STOP"),0,3));
+   service.onDestroy();
+ }
  private void set(Object target,String key,Object value) throws Exception {
    java.lang.reflect.Field field=target.getClass().getDeclaredField(key);
    field.setAccessible(true);

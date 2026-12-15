@@ -1,3 +1,9 @@
+# Chanakya Astra X 10.5 • screen-off wake
+
+Install over the matching 10.4 preview. On Android 12+ with on-device recognition, open Hands-free → Enable screen-off listening. Allow microphone and notifications. Choose a language with installed voice data, use normal audio mode and turn up media volume. Say Chanaka or Chanakya, wait for the spoken response or startup tone, then ask for the time. Repeat after the screen has been off for several minutes. Standard mode also accepts a wake word and command together. Optional training uses three samples and a separate command.
+
+The visible microphone session returns to standby after replies. Android may restore an interrupted standby session. Direct Talk remains temporary. Stop from the notification or say Chanakya stop listening. Start again after reboot, force stop, a confirmed phone call or low battery shutdown. Continuous recognition uses battery and some phones suspend it. Screen-off and locked requests are restricted to time, date and calculations. Check on physical devices before release. Version code 105.
+
 # Chanakya Astra X 10.4 • hands-free actions
 
 Install over the matching 10.3 preview. Use Profile → Voice calls → Enable calls with spoken confirmation. Allow Phone permission and optionally Contacts for exact name lookup. To avoid broad contact access, choose Set Dad, Mom or another nickname, unlock, add Dad and select one phone number. Say Call Dad, wait for the final four digits, then say yes or అవును within 15 seconds. Unrecognized replies cancel. Requires an unlocked phone and audible speech. Other people nearby can answer. Disable the feature in Profile when unsuitable. Calling stops the voice session.

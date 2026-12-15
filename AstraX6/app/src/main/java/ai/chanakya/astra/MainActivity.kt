@@ -515,7 +515,7 @@ class MainActivity : Activity() {
             shortcut6(tr("Guardian", "రక్షణ", "सुरक्षा"), 6) { guardian() },
             shortcut6(tr("Tasks", "పనులు", "कार्य"), 7) { render(1) }))
     body.addView(row(
-        tile(tr("Hands-free", "వాయిస్", "हैंड्स-फ़्री")) { wakeSetup() },
+        tile(tr("Hands-free", "హ్యాండ్స్ ఫ్రీ", "हैंड्स-फ़्री")) { wakeSetup() },
         tile(tr("More tools", "మరిన్ని", "और विकल्प")) { render(11) }))
     if (prefs.getBoolean("twin8", false)) {
       val due =
@@ -567,7 +567,7 @@ class MainActivity : Activity() {
       return
     }
     direct = now
-    val disclosure = if (now) "directVoiceExplained" else "standbyExplained"
+    val disclosure = if (now) "directVoiceExplained" else "screenOffExplained105"
     if (prefs.getBoolean(disclosure, false) &&
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
       startVoice()
@@ -580,7 +580,7 @@ class MainActivity : Activity() {
                 (if (now) "Speak without a wake word. " else "Say Chanakya to begin. ") +
                 (if (now) "Follow-ups stay active for 90 seconds. "
                 else
-                    "Standby stays on after you leave the app. Follow-up mode, if enabled, listens for another request for 15 seconds after replies. Battery use increases. Voice stops at 5% battery when unplugged. Locked mode only answers time, date and arithmetic. ") +
+                    "Say Chanaka or Chanakya even with the screen off. Listening continues after leaving the app and can resume after a system interruption until you stop it. Follow-up mode, if enabled, listens for another request for 15 seconds after replies. Battery use increases. Voice stops at 5% battery when unplugged. Locked mode only answers time, date and arithmetic. ") +
                 "With AI configured, unmatched requests while unlocked go to Gemini. Stop from the notification.")
         .setPositiveButton("Continue") { _, _ ->
           prefs.edit().putBoolean(disclosure, true).apply()
@@ -2820,7 +2820,7 @@ class MainActivity : Activity() {
         else if (WakeEngine.access.isNotEmpty()) "Porcupine" else "Standard"
     val options =
         mutableListOf(
-            "Start standby • $current",
+            "Enable screen-off listening • $current",
             "Train my voice • 3 samples",
             "Use standard speech recognition")
     if (has) {

@@ -1,5 +1,8 @@
 import ai.chanakya.astra.Commands
 fun main(){
+ check(Commands.activation("Hey Chanaka, time")=="time")
+ check(Commands.activation("చాణకా")=="")
+ check(Commands.activation("Chanakas")==null)
  check(Commands.activation("Hey Chanakya, what time is it?")=="what time is it?")
  check(Commands.activation("Chanakaya")=="")
  check(Commands.activation("చాణక్య చెప్పు")=="చెప్పు")

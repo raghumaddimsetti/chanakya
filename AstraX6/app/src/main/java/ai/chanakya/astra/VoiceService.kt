@@ -93,7 +93,8 @@ class VoiceService : Service(), RecognitionListener {
   private var callTarget: VoiceCalls.Target? = null
   private var callStart = -1L
 
-  private fun unlocked() = !getSystemService(KeyguardManager::class.java).isDeviceLocked
+  private fun unlocked() = getSystemService(PowerManager::class.java).isInteractive &&
+      !getSystemService(KeyguardManager::class.java).isDeviceLocked
   private fun callsEnabled() = getSharedPreferences("settings", 0).getBoolean("voiceCalls", false) &&
       checkSelfPermission(android.Manifest.permission.CALL_PHONE) ==
           android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -191,6 +192,8 @@ class VoiceService : Service(), RecognitionListener {
         }
       }
 
+  private fun restartMode() = if (running && standby) START_STICKY else START_NOT_STICKY
+
   override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
     if (i?.action == "STOP") {
       stopSelf()
@@ -198,7 +201,7 @@ class VoiceService : Service(), RecognitionListener {
     }
     if (i?.action == "INTERRUPT" && (!running || !speaking)) {
       if (!running) stopSelf()
-      return START_NOT_STICKY
+      return restartMode()
     }
     if (running && i?.action == "INTERRUPT" && speaking) {
       player?.release()
@@ -211,9 +214,16 @@ class VoiceService : Service(), RecognitionListener {
       awake = true
       lastTurn = SystemClock.elapsedRealtime()
       schedule(200)
+      return restartMode()
+    }
+    if (running) return restartMode()
+    // Only standby requests sticky restarts. A null intent is Android restoring that session.
+    if ((i == null && !getSharedPreferences("settings", 0).getBoolean("screenOffExplained105", false)) ||
+        checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      stopSelf()
       return START_NOT_STICKY
     }
-    if (running) return START_NOT_STICKY
     show(VoicePhase.STARTING)
     awake = i?.action == "TALK"
     standby = !awake
@@ -233,7 +243,8 @@ class VoiceService : Service(), RecognitionListener {
             Intent(this, VoiceService::class.java).setAction("STOP"),
             PendingIntent.FLAG_IMMUTABLE,
         )
-    startForeground(
+    try {
+      startForeground(
         1,
         Notification.Builder(this, "voice")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
@@ -256,6 +267,11 @@ class VoiceService : Service(), RecognitionListener {
             .setOngoing(true)
             .build(),
     )
+    } catch (_: RuntimeException) {
+      show(VoicePhase.ERROR)
+      stopSelf()
+      return START_NOT_STICKY
+    }
     if (Build.VERSION.SDK_INT < 31 || !supported(this)) {
       show(VoicePhase.ERROR)
       nm.notify(
@@ -353,7 +369,7 @@ class VoiceService : Service(), RecognitionListener {
           }
         })
     listen()
-    return START_NOT_STICKY
+    return restartMode()
   }
 
   private fun afterSpeech() {
@@ -363,7 +379,7 @@ class VoiceService : Service(), RecognitionListener {
 
   private fun follow() =
       getSharedPreferences("settings", 0).getBoolean("follow5", false) &&
-          !getSystemService(KeyguardManager::class.java).isDeviceLocked
+          unlocked()
 
   private var activeSpeech: String? = null
   private var spokenText = ""
@@ -465,8 +481,10 @@ class VoiceService : Service(), RecognitionListener {
                       arrayListOf("en-IN", "te-IN", "hi-IN"))
                 }
               })
-    } catch (e: Exception) {
-      stopSelf()
+    } catch (_: SecurityException) {
+      onError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
+    } catch (_: Exception) {
+      onError(SpeechRecognizer.ERROR_CLIENT)
     }
   }
 
@@ -511,7 +529,10 @@ class VoiceService : Service(), RecognitionListener {
       ContextDesk.volume(this) > 0 &&
           (ContextDesk.mode(this) != "Headset only" || ContextDesk.headset(this))
 
+  private var cue: android.media.ToneGenerator? = null
+
   private fun say(s: String) {
+    val waking = waiting && standby && callTarget == null
     if (standby && !waiting && !follow()) awake = false
     waiting = false
     if (!audible()) {
@@ -521,6 +542,11 @@ class VoiceService : Service(), RecognitionListener {
       return
     }
     if (!ready) {
+      if (waking) runCatching {
+        if (cue == null) cue = android.media.ToneGenerator(
+            android.media.AudioManager.STREAM_MUSIC, (60 * ContextDesk.volume(this)).toInt())
+        cue?.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 120)
+      }
       captionIfUnlocked(s)
       afterSpeech()
       return
@@ -556,7 +582,7 @@ class VoiceService : Service(), RecognitionListener {
     }
     if (awake && SystemClock.elapsedRealtime() - lastTurn > (if (standby) 15000L else 90000L))
         awake = false
-    if (!awake) {
+    if (!awake || Commands.activation(raw) == "") {
       val command = Commands.activation(raw)
       if (command == null) {
         schedule(800)
@@ -591,7 +617,7 @@ class VoiceService : Service(), RecognitionListener {
       return
     }
     lastTurn = SystemClock.elapsedRealtime()
-    val locked = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
+    val locked = !unlocked()
     if (locked && standby) awake = false
     if (locked && !Offline.time(raw) && !Offline.date(raw) && Calculator.solve(raw) == null) {
       say(
@@ -783,6 +809,7 @@ class VoiceService : Service(), RecognitionListener {
     player?.release()
     player = null
     tts?.stop()
+    cue?.release()
     tts?.shutdown()
     super.onDestroy()
   }

@@ -33,7 +33,7 @@
       <action android:name="android.intent.action.TTS_SERVICE" />
     </intent>
   </queries>
-  <application android:enableOnBackInvokedCallback="true" android:usesCleartextTraffic="false" android:icon="@drawable/handsfree" android:label="Chanakya Astra X 10.4" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
+  <application android:enableOnBackInvokedCallback="true" android:usesCleartextTraffic="false" android:icon="@drawable/handsfree" android:label="Chanakya Astra X 10.5" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
     <activity android:name=".LiveVision" android:exported="false" />
     <activity android:name=".MainActivity" android:launchMode="singleTask" android:exported="true">
       <intent-filter>
