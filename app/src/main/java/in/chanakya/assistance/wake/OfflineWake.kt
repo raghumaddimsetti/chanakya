@@ -57,7 +57,8 @@ internal class OfflineWake(private val app:Context) {
     }
     @android.annotation.SuppressLint("MissingPermission")
     private fun detect(m:Model,id:Long):Boolean {
-        val decoder=Recognizer(m,16000f)
+        val grammar=org.json.JSONArray(VoiceCommands.phrases + "[unk]").toString()
+        val decoder=Recognizer(m,16000f,grammar)
         try {
             val min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
             check(min>0)
@@ -68,13 +69,15 @@ internal class OfflineWake(private val app:Context) {
                 mic.startRecording()
                 check(mic.recordingState==AudioRecord.RECORDSTATE_RECORDING)
                 val buffer=ShortArray(1600)
+                var previous=""
                 while(id==revision.get()) {
                     val n=mic.read(buffer,0,buffer.size)
                     check(n>0)
                     val final=decoder.acceptWaveForm(buffer,n)
                     val text=if(final) JSONObject(decoder.result).optString("text")
                         else JSONObject(decoder.partialResult).optString("partial")
-                    if(VoiceCommands.wake(text)) return true
+                    if(VoiceCommands.wake(text) && (final || previous==text)) return true
+                    previous=if(final) "" else text
                 }
                 return false
             } finally {

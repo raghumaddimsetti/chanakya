@@ -22,11 +22,13 @@ internal class DeviceActions(private val service:Service) {
         service.contentResolver.query(Phone.CONTENT_URI,columns,
             Phone.DISPLAY_NAME+" = ? COLLATE NOCASE",arrayOf(action.target),null)?.use { cursor ->
             while(cursor.moveToNext()) {
+                val name=cursor.getString(1) ?: continue
+                if(!name.equals(action.target,true)) continue
                 val raw=cursor.getString(2) ?: continue
                 if(raw.any { it in "*#,;" }) continue
                 val number=cursor.getString(3) ?: PhoneNumberUtils.formatNumberToE164(raw,"IN") ?: continue
                 if(!number.matches(Regex("""\+[1-9][0-9]{6,14}"""))) continue
-                matches[cursor.getLong(0) to number]=Target(action,cursor.getString(1),number)
+                matches[cursor.getLong(0) to number]=Target(action,name,number)
             }
         }
         check(matches.size==1) { "I need one exact saved name with a single phone number." }

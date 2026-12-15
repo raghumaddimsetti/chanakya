@@ -3,8 +3,13 @@ package `in`.chanakya.assistance.wake
 data class VoiceAction(val kind:String,val target:String,val body:String="")
 
 object VoiceCommands {
-    private val keyword=Regex("""\b(?:chanakaya|chanakya|chaanakya|chanak(?:ya|aya)|chana kaya|china kaya|chana kya|china kya|chanak ya|china ka ya|chana ka ya|chana kia|china kia)\b""",RegexOption.IGNORE_CASE)
-    fun wake(text:String)=keyword.containsMatchIn(text)
+    // Every token is present in the pinned Vosk Indian English vocabulary.
+    val phrases=listOf("chana kaya","chana kia","cha na kaya","cha na kia",
+        "chana ka ya","cha na ka ya","china kaya","china kia","china ka ya","chan a kaya")
+    fun wake(text:String):Boolean {
+        val normalized=text.trim().lowercase()
+        return normalized in phrases || normalized in setOf("chanakya","chanakaya","hey chanakaya","hey chanakya")
+    }
     fun confirmed(text:String)=text.trim().trimEnd('.','!').lowercase() in
         setOf("confirm","yes confirm","confirm cheyi","కన్ఫర్మ్","అవును","నిర్ధారించు")
     fun parse(raw:String):VoiceAction? {

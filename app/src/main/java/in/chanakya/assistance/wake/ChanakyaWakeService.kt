@@ -11,8 +11,6 @@ import android.speech.tts.*
 import `in`.chanakya.assistance.voice.TeluguVoice
 import java.util.concurrent.Executors
 
-class ChanakayaVoiceService : ChanakyaWakeService()
-
 open class ChanakyaWakeService:Service() {
     companion object {
         var instance:ChanakyaWakeService?=null
@@ -221,7 +219,8 @@ open class ChanakyaWakeService:Service() {
                 feedback("Cancelled.")
             } else {
                 val outcome=runCatching { controls.execute(target) }.getOrDefault("Could not open the app. Please check permissions.")
-                feedback(outcome)
+                message=outcome
+                say(outcome) { idle() }
             }
             return true
         }
@@ -343,6 +342,7 @@ open class ChanakyaWakeService:Service() {
     private fun cancelSpeech() { turn?.cancel(); turn=null; afterSpeech=null; speechId=""; h.removeCallbacks(speechTimeout); tts?.stop() }
     private fun releaseLock() { wakeLock?.let { if(it.isHeld) it.release() }; wakeLock=null }
     override fun onDestroy() {
+        `in`.chanakya.assistance.setup.ChanakayaAccessibilityService.connected?.clear()
         closing=true; drop(); detector.close(); h.removeCallbacksAndMessages(null); cancelSpeech(); releaseLock()
         tts?.shutdown(); tone?.release(); worker.shutdownNow(); notices.cancel(82)
         instance=null; prefs.edit().putBoolean("enabled",false).apply(); stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy()

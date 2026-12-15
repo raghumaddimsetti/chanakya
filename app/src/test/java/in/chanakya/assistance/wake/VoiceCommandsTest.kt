@@ -5,6 +5,8 @@ class VoiceCommandsTest {
     @Test fun wakeAndCommands() {
         assertTrue(VoiceCommands.wake("hey chanakaya"))
         assertTrue(VoiceCommands.wake("chanakya"))
+        assertTrue(VoiceCommands.wake("chana kaya"))
+        assertFalse(VoiceCommands.wake("[unk]"))
         assertFalse(VoiceCommands.wake("good morning"))
         assertEquals(VoiceAction("call","Amma"),VoiceCommands.parse("Amma ki call cheyi"))
         assertEquals(VoiceAction("wa","Ravi","I am home"),VoiceCommands.parse("WhatsApp Ravi saying I am home"))

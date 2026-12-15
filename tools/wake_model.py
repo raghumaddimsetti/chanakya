@@ -11,8 +11,9 @@ if not archive.is_file():
     tmp.replace(archive)
 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 print("Vosk model sha256",digest)
-expected = os.environ.get("VOSK_MODEL_SHA256")
-if expected and digest != expected:
+expected = "20663dcac4d5cb783a579c54d98339344a688e4ec6e1b4a4b059fd1235454cc7"
+if digest != expected:
+    archive.unlink()
     raise ValueError("Wrong Vosk model hash")
 with zipfile.ZipFile(archive) as z:
     for member in z.infolist():
