@@ -35,6 +35,7 @@ class CircleActivity:LifePage() {
     private lateinit var toggle:Button
     override fun onCreate(s:Bundle?) {
         super.onCreate(s); heading("My Circle & Privacy")
+        button(getString(`in`.chanakya.assistance.R.string.setup_title)) { startActivity(Intent(this,`in`.chanakya.assistance.setup.PermissionOnboardingActivity::class.java)) }
         note("The first saved number is used for SOS and the existing cancellable crisis SMS. Raksha Kavach is a separate opt-in for RED scam alerts.")
         val entries=Circle.entries(this)
         val inputs=Circle.labels.mapIndexed { i,label -> field(label,entries[i]).apply { inputType=android.text.InputType.TYPE_CLASS_PHONE } }

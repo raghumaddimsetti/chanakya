@@ -99,6 +99,8 @@ class MainActivity : Activity() {
         active = true
         wakeSettings.registerOnSharedPreferenceChangeListener(wakeChanges)
         syncAlexa()
+        if (home && `in`.chanakya.assistance.wake.WakeApp.pendingCrisis==null && !isFinishing)
+            `in`.chanakya.assistance.setup.PermissionOnboardingActivity.afterLogin(this)
         if (home && `in`.chanakya.assistance.wake.WakeApp.pendingCrisis!=null) {
             `in`.chanakya.assistance.wake.WakeApp.pendingCrisis=null
             crisis()
@@ -193,6 +195,7 @@ class MainActivity : Activity() {
             roles.forEachIndexed { index, role -> panel.addView(button(role) {
                 prefs.edit().putInt("role",index).apply()
                 cancelVoice(); render(); sensorState()
+                `in`.chanakya.assistance.setup.PermissionOnboardingActivity.afterLogin(this@MainActivity)
             }) }
             return
         }

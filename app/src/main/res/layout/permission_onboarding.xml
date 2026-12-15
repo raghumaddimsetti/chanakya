@@ -1,0 +1,37 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/setup_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#0B132B" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="22dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/setup_title" android:textColor="#74F5DC" android:textSize="20sp"/>
+        <ProgressBar android:id="@+id/setup_progress" style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent" android:layout_height="18dp" android:layout_marginVertical="14dp"
+            android:progressTint="#74F5DC"/>
+        <LinearLayout android:orientation="vertical" android:padding="18dp" android:background="@drawable/setup_card"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
+            <TextView android:id="@+id/setup_heading" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="25sp" android:textColor="#FFFFFF" android:paddingVertical="8dp"
+                android:accessibilityLiveRegion="polite"/>
+            <TextView android:id="@+id/setup_detail" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="18sp" android:textColor="#FFFFFF" android:paddingVertical="8dp"
+                android:accessibilityLiveRegion="none"/>
+            <TextView android:id="@+id/setup_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="16sp" android:textColor="#74F5DC" android:paddingVertical="8dp"
+                android:accessibilityLiveRegion="polite"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/setup_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
+        <Button android:id="@+id/setup_allow" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="10dp" android:minHeight="56dp" android:textAllCaps="false" android:textSize="17sp"
+            android:textColor="#FFFFFF" android:backgroundTint="#006B55" android:text="@string/setup_request"/>
+        <Button android:id="@+id/setup_confirm" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="10dp" android:minHeight="56dp" android:textAllCaps="false" android:textSize="17sp"
+            android:textColor="#FFFFFF" android:backgroundTint="#263659" android:text="@string/setup_confirm"/>
+        <Button android:id="@+id/setup_skip" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="10dp" android:minHeight="56dp" android:textAllCaps="false" android:textSize="17sp"
+            android:textColor="#FFFFFF" android:backgroundTint="#263659" android:text="@string/setup_skip"/>
+        <Button android:id="@+id/setup_finish" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="10dp" android:minHeight="56dp" android:textAllCaps="false" android:textSize="17sp"
+            android:textColor="#FFFFFF" android:backgroundTint="#263659" android:text="@string/setup_later"/>
+    </LinearLayout>
+</ScrollView>
