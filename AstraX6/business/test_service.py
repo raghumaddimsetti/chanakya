@@ -68,6 +68,19 @@ class Business(unittest.TestCase):
         with patch.dict(os.environ, SUPPORT_EMAIL='owner@example.invalid'):
             self.assertIn('/delete-account',self.client.get('/privacy').text)
 
+    def test_host_origin(self):
+        with patch.dict(os.environ, PUBLIC_ORIGIN='', RENDER_EXTERNAL_URL='https://pilot.onrender.com/'):
+            self.assertEqual(s.public_origin(),'https://pilot.onrender.com')
+            os.environ['PUBLIC_ORIGIN']='https://custom.example/'
+            self.assertEqual(s.public_origin(),'https://custom.example')
+
+    def test_health(self):
+        self.assertEqual(self.client.get('/healthz').json,{'ok':True})
+        with patch('service.db',side_effect=s.sqlite3.Error('private')):
+            result=self.client.get('/healthz')
+            self.assertEqual(result.status_code,503)
+            self.assertEqual(result.json,{'ok':False})
+
     def test_backup(self):
         data=base64.b64encode(os.urandom(96)).decode()
         self.assertEqual(self.api("backup",payload=data).status_code,200)

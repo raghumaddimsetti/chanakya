@@ -1,0 +1,35 @@
+# Owner-managed pilot. Review the paid instance and disk price before creating.
+services:
+  - type: web
+    name: chanakya-astra-api
+    runtime: docker
+    branch: hands-free-2-1
+    region: singapore
+    plan: starter
+    autoDeployTrigger: "off"
+    dockerfilePath: ./AstraX6/business/Dockerfile
+    dockerContext: ./AstraX6/business
+    healthCheckPath: /healthz
+    disk:
+      name: astra-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: ASTRA_DB
+        value: /data/accounts.db
+      - key: COOKIE_SECRET
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: SUPPORT_EMAIL
+        sync: false
+      - key: AI_DAILY_CAP
+        value: "100"

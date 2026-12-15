@@ -15,7 +15,10 @@ app = Flask(__name__)
 app.config.update(SECRET_KEY=os.environ['COOKIE_SECRET'], SESSION_COOKIE_SECURE=True,
                   SESSION_COOKIE_SAMESITE='Lax', MAX_CONTENT_LENGTH=4*1024*1024)
 assert len(app.secret_key) >= 32
-ORIGIN=os.environ["PUBLIC_ORIGIN"].rstrip("/")
+def public_origin():
+    return (os.getenv("PUBLIC_ORIGIN") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
+
+ORIGIN=public_origin()
 if not ORIGIN.startswith("https://"):
     raise ValueError("HTTPS required")
 CALLBACK=ORIGIN+"/callback"
@@ -51,6 +54,15 @@ def erase_account(c,uid):
     c.execute("delete from referrals where inviter=?",(uid,))
     for table in ('flags','ai_daily','invites','referrals','auth','backup','metrics','plans','users'):
         c.execute("delete from "+table+" where uid=?",(uid,))
+
+@app.get('/healthz')
+def health():
+    try:
+        with closing(db()) as c:
+            c.execute("SELECT 1 FROM users LIMIT 1").fetchone()
+    except sqlite3.Error:
+        return {"ok":False},503
+    return {"ok":True}
 
 @app.get('/privacy')
 def privacy():
