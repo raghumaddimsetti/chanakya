@@ -23,6 +23,19 @@ class Business(unittest.TestCase):
         return {'Authorization':'Bearer '+r.json['token']}
     def api(self,path,**payload):
         return self.client.post('/api/'+path,headers=self.headers,json=payload)
+    def test_return_to_app(self):
+        proof=secrets.token_urlsafe(32)
+        url=self.client.get('/login',query_string={'challenge':s.digest(proof)}).location
+        q=parse_qs(urlsplit(url).query)
+        with patch('service.requests.post') as post,patch('service.id_token.verify_oauth2_token') as verify:
+            post.return_value.json.return_value={'id_token':'test'}
+            verify.return_value={'nonce':q['nonce'][0],'sub':'app-user'}
+            page=self.client.get('/callback',query_string={'code':'test','state':q['state'][0]})
+        code=re.search(r'chanakyaastra://signin[?]code=([a-f0-9]{20})',page.text).group(1)
+        self.assertEqual(self.api('pair',code=code).status_code,401)
+        self.assertEqual(self.api('pair',code=code,verifier=proof).status_code,200)
+        self.assertEqual(self.api('pair',code=code,verifier=proof).status_code,401)
+
     def test_backup(self):
         data=base64.b64encode(os.urandom(96)).decode()
         self.assertEqual(self.api("backup",payload=data).status_code,200)

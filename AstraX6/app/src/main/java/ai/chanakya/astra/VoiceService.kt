@@ -9,6 +9,11 @@ import java.util.Locale
 
 class VoiceService : Service(), RecognitionListener {
   companion object {
+    fun supported(c: android.content.Context): Boolean =
+        Build.VERSION.SDK_INT >= 31 && runCatching {
+          SpeechRecognizer.isOnDeviceRecognitionAvailable(c)
+        }.getOrDefault(false)
+
     fun aliases(c: android.content.Context): Map<String, Int> {
       return runCatching {
             val data = org.json.JSONObject(Vault.get(c, "aliases") ?: "{}")
@@ -174,7 +179,7 @@ class VoiceService : Service(), RecognitionListener {
             .setOngoing(true)
             .build(),
     )
-    if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+    if (!supported(this)) {
       show(VoicePhase.ERROR)
       nm.notify(
           2,
@@ -231,8 +236,14 @@ class VoiceService : Service(), RecognitionListener {
           )
     }
     recognizer =
-        SpeechRecognizer.createOnDeviceSpeechRecognizer(this).apply {
-          setRecognitionListener(this@VoiceService)
+        runCatching {
+          SpeechRecognizer.createOnDeviceSpeechRecognizer(this).apply {
+            setRecognitionListener(this@VoiceService)
+          }
+        }.getOrElse {
+          show(VoicePhase.ERROR)
+          stopSelf()
+          return START_NOT_STICKY
         }
     tts =
         TextToSpeech(this) { status ->

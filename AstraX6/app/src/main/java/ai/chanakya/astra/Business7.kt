@@ -217,6 +217,56 @@ class Business7(private val a: Activity, private val refresh: () -> Unit) {
     }
   }
 
+  fun signIn() {
+    if (signedIn || !configured) return
+    runCatching {
+      val target = Backup7.origin(origin)
+      val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+      val verifier = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+      val challenge = java.security.MessageDigest.getInstance("SHA-256")
+          .digest(verifier.toByteArray()).joinToString("") { "%02x".format(it) }
+      Vault.put(a, "login10", JSONObject().put("origin", target).put("verifier", verifier)
+          .put("until", System.currentTimeMillis() + 780000L).toString())
+      browser(target + "/login?challenge=" + challenge)
+    }.onFailure { message("Unable to start sign-in. Check your device lock and server setup.") }
+  }
+
+  fun enterCode() {
+    ask("Enter the code from Google sign-in", true) { pair(it.trim()) }
+  }
+
+  fun finishLogin(uri: Uri?) {
+    if (uri == null || uri.scheme != "chanakyaastra" || uri.host != "signin" || !uri.isHierarchical) return
+    pair(uri.getQueryParameter("code").orEmpty())
+  }
+
+  private var pairing = false
+  private fun pair(code: String) {
+    if (signedIn || pairing) return
+    val target = origin
+    val pending = runCatching { JSONObject(Vault.get(a, "login10") ?: return@runCatching null) }.getOrNull()
+    if (!code.matches(Regex("[a-f0-9]{20}")) || pending == null ||
+        pending.optString("origin") != target || pending.optLong("until") < System.currentTimeMillis()) {
+      message("Start a new sign-in from Chat.")
+      return
+    }
+    pairing = true
+    work({
+      try {
+        post("pair", JSONObject().put("code", code).put("verifier", pending.getString("verifier")))
+      } finally { a.runOnUiThread { pairing = false } }
+    }) { data ->
+      if (origin == target && !signedIn) runCatching {
+        val user = data.getString("uid")
+        Vault.put(a, "account7", data.put("origin", target).toString())
+        Vault.remove(a, "login10")
+        prefs.edit().putString("uid", user).putBoolean("analytics", false).apply()
+        refresh()
+        enableAI()
+      }.onFailure { message("Account storage unavailable") }
+    }
+  }
+
   fun menu() {
     if (uid.isEmpty()) {
       val options = mutableListOf("Encrypted file backup", "Restore encrypted file")
@@ -238,26 +288,8 @@ class Business7(private val a: Activity, private val refresh: () -> Unit) {
                             172)
                       }
                       .onFailure { message("File picker unavailable") }
-              2 -> if (origin.isNotBlank()) browser(origin + "/login") else configure()
-              3 -> {
-                val target = origin
-                ask("Google sign-in code • valid 3 minutes", true) { code ->
-                  work({ post("pair", JSONObject().put("code", code.trim())) }) { data ->
-                    if (origin == target)
-                        runCatching {
-                              val user = data.getString("uid")
-                              Vault.put(a, "account7", data.put("origin", target).toString())
-                              prefs
-                                  .edit()
-                                  .putString("uid", user)
-                                  .putBoolean("analytics", false)
-                                  .apply()
-                              enableAI()
-                            }
-                            .onFailure { message("Account storage unavailable") }
-                  }
-                }
-              }
+              2 -> if (configured) signIn() else configure()
+              3 -> enterCode()
               else -> configure()
             }
           }

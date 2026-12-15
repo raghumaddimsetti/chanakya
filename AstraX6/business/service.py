@@ -1,4 +1,5 @@
 """Astra account service. Run behind HTTPS with a persistent database volume."""
+import re
 import os, sqlite3, secrets, time, hashlib, hmac, base64
 from datetime import datetime, timezone
 from urllib.parse import urlencode, quote
@@ -48,6 +49,11 @@ def secure(r):
 @app.get('/login')
 def login():
     session.clear()
+    challenge = request.args.get("challenge", "")
+    if challenge:
+        if not re.fullmatch("[a-f0-9]{64}", challenge):
+            abort(400)
+        session['challenge'] = challenge
     session.update(state=secrets.token_urlsafe(),nonce=secrets.token_urlsafe(),time=now())
     return redirect('https://accounts.google.com/o/oauth2/v2/auth?'+urlencode(dict(
         client_id=os.environ['GOOGLE_CLIENT_ID'],redirect_uri=CALLBACK,response_type='code',
@@ -57,6 +63,7 @@ def callback():
     if not session.get('state') or request.args.get('state')!=session['state'] or now()-session['time']>600:
         abort(403)
     nonce=session['nonce']
+    challenge=session.get('challenge','')
     session.clear()
     client=os.environ['GOOGLE_CLIENT_ID']
     try:
@@ -74,8 +81,14 @@ def callback():
     with closing(db()) as c,c:
         c.execute("delete from auth where expires<=?",(now(),))
         c.execute("insert or ignore into users values(?,?)",(uid,now()))
-        c.execute("insert into auth values(?,?,?,?)",(digest(code),uid,"pair",now()+180))
-    return "<meta name=viewport content='width=device-width'><h2>Chanakya Astra X</h2>Enter this code only in your own app within three minutes.<h2>"+code+"</h2>Do not share it with anyone."
+        c.execute("insert into auth values(?,?,?,?)",(digest(code+challenge),uid,"pair",now()+180))
+    link = ('<p><a href="chanakyaastra://signin?code='+code+'">Return to Chanakya</a></p>'
+            if challenge else '')
+    return ("<meta name=viewport content='width=device-width'><title>Chanakya</title>"
+            "<body style='background:#080f23;color:white;font:18px system-ui;padding:8%'>"
+            "<style>a{display:inline-block;color:#102047;background:#89defa;padding:16px;border-radius:18px}</style>"
+            "<h2>Google sign-in complete</h2>"+link+
+            "Or enter this code in your own app within three minutes.<h2>"+code+"</h2>Do not share it with anyone.")
 def verify_play(token,uid):
     creds,_=google.auth.default(scopes=['https://www.googleapis.com/auth/androidpublisher'])
     base='https://androidpublisher.googleapis.com/androidpublisher/v3/applications/'+PACKAGE+'/purchases/'
@@ -106,7 +119,13 @@ def api(op):
     with closing(db()) as c,c:
         if op=='pair':
             code=str(data.get('code',''))
-            user=c.execute("delete from auth where digest=? and kind='pair' and expires>? returning uid",(digest(code),now())).fetchone()
+            if not re.fullmatch("[a-f0-9]{20}", code):
+                abort(401)
+            verifier=data.get('verifier','')
+            if not isinstance(verifier,str) or len(verifier)>128:
+                abort(400)
+            bound=code+(digest(verifier) if verifier else '')
+            user=c.execute("delete from auth where digest=? and kind='pair' and expires>? returning uid",(digest(bound),now())).fetchone()
             if not user:
                 abort(401)
             token=secrets.token_urlsafe(32)

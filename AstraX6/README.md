@@ -1,3 +1,13 @@
+# Chanakya Astra X 10 • customer preview
+
+Install over the matching V9 Preview. The preview keeps the preview9 package so local records can stay in place. Use the same signing identity for updates. Build with ./gradlew -Ppreview9 :app:assemblePilotDebug.
+
+Home keeps Voice, Vision, Guardian, Tasks, Hands-free and More tools in reach. More tools includes Guru, Farmer, schemes and an unlock-protected briefing. Profile → Voice check reports microphone access, speech support and language. Chat runs basic commands without a model when cloud AI is disabled. Try 25 × 45, time, date, add task Study, list tasks or remember milk.
+
+Deploy the matching business service first. In the pilot, set the owner-controlled HTTPS origin through Account. In Play, build with the origin as described below. From Chat use Continue with Google and then Return to Chanakya. If the browser does not open the app, use Enter code manually in the same app that started sign-in. The code expires after three minutes. Cloud AI remains optional. No production domain, provider key, payment account or live voice stream is included.
+
+## Prior versions
+
 # Chanakya Astra X 9 • customer AI preview
 
 The Play build uses the business service for Gemini chat, transcribed voice questions and selected images. Customers sign in through the browser, enter the three-minute login code in Account, then choose Allow cloud AI. Chat restores the encrypted account session on launch. Use My AI usage to check quotas or Turn off cloud AI to stay local. After seven days sign out and sign in again.

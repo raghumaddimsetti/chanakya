@@ -132,6 +132,7 @@ class Orb(context: Context) : View(context) {
           val h = 4f + (3 - abs(i)) * 4 + amp * (1 + sin(t * 4 + i * 2))
           c.drawLine(i * 8f, -h, i * 8f, h, ink)
         }
-    if (moving && isShown()) postInvalidateDelayed(33)
+    if (moving && isShown() && windowVisibility == VISIBLE)
+        postInvalidateDelayed(if (phase == VoicePhase.OFF || phase == VoicePhase.STANDBY) 80L else 33L)
   }
 }

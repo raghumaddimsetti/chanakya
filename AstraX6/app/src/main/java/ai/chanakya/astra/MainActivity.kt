@@ -103,6 +103,7 @@ class MainActivity : Activity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    if (intent.action == Intent.ACTION_VIEW) business7.finishLogin(intent.data)
     if (intent.action == "astra.life") render(9)
     if (intent.action in listOf("astra.review", "astra.caller")) setIntent(intent)
   }
@@ -117,6 +118,12 @@ class MainActivity : Activity() {
 
   override fun onResume() {
     super.onResume()
+    if (intent.action == Intent.ACTION_VIEW) {
+      val link = intent.data
+      intent.data = null
+      intent.action = null
+      business7.finishLogin(link)
+    }
     if (intent.action == "astra.caller") {
       intent.action = null
       if (prefs.getBoolean("caller5", false)) callerGate()
@@ -324,7 +331,7 @@ class MainActivity : Activity() {
       }
       label("ASTRA X   /   PERSONAL INTELLIGENCE", 10, blue, true).letterSpacing = .13f
     } else {
-      val back = label("‹    CHANAKYA     /     ASTRA X    9", 12, blue)
+      val back = label("‹    CHANAKYA     /     ASTRA X    10", 12, blue)
       back.minimumHeight = dp(44)
       back.gravity = Gravity.CENTER_VERTICAL
       back.setOnClickListener { render(0) }
@@ -388,6 +395,7 @@ class MainActivity : Activity() {
         }
     body.addView(orb, -1, dp(if (resources.configuration.screenHeightDp < 700) 172 else 224))
     val status = label("", 15, blue, true)
+    status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     val talk =
         tile("", true) {
           if (GeminiLive.status != "Idle") stopService(Intent(this, GeminiLive::class.java))
@@ -424,8 +432,9 @@ class MainActivity : Activity() {
             VoicePhase.LISTENING -> tr("Listening…", "వింటున్నాను…", "सुन रहा हूँ…")
             VoicePhase.THINKING -> tr("Thinking…", "ఆలోచిస్తున్నాను…", "सोच रहा हूँ…")
             VoicePhase.SPEAKING -> tr("Speaking…", "మాట్లాడుతున్నాను…", "बोल रहा हूँ…")
-            VoicePhase.ERROR -> "Voice unavailable. Check on-device speech support."
+            VoicePhase.ERROR -> "Voice unavailable • tap to check"
           }
+      status.setOnClickListener(if (phase == VoicePhase.ERROR) View.OnClickListener { voiceHelp() } else null)
       talk.text =
           if (phase == VoicePhase.OFF || phase == VoicePhase.ERROR)
               tr("Tap to speak", "మాట్లాడండి", "बोलें")
@@ -450,17 +459,9 @@ class MainActivity : Activity() {
             shortcut6("Vision", 5) { render(3) },
             shortcut6("Guardian", 6) { guardian() },
             shortcut6(tr("Tasks", "పనులు", "कार्य"), 7) { render(1) }))
-    body.addView(
-        row(
-            shortcut6("Guru", 8) { render(4) },
-            shortcut6(tr("Farmer", "రైతు", "किसान"), 9) { render(6) },
-            shortcut6(tr("More", "మరిన్ని", "और"), 10) { render(11) }))
-    body.addView(
-        row(
-            tile("Hands-free") { wakeSetup() },
-            tile("Chanakya AI") {
-              render(8)
-            }))
+    body.addView(row(
+        tile(tr("Hands-free", "వాయిస్", "हैंड्स-फ़्री")) { wakeSetup() },
+        tile(tr("More tools", "మరిన్ని", "और विकल्प")) { render(11) }))
     if (prefs.getBoolean("twin8", false)) {
       val due =
           tracked().count {
@@ -475,13 +476,6 @@ class MainActivity : Activity() {
             route8(184)
           }
     }
-    button(
-        tr(
-            "Command Centre   •   Library, Twin & more",
-            "కమాండ్ సెంటర్   •   లైబ్రరీ, ట్విన్",
-            "कमांड सेंटर")) {
-          render(21)
-        }
     if (prefs.getBoolean("suggestions", false)) {
       val count =
           runCatching { Vault.get(this, "revision")?.split(",")?.count { it.isNotBlank() } ?: 0 }
@@ -507,8 +501,7 @@ class MainActivity : Activity() {
       stopService(Intent(this, VoiceService::class.java))
       return
     }
-    if (Build.VERSION.SDK_INT < 31 ||
-        !android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+    if (!VoiceService.supported(this)) {
       AlertDialog.Builder(this)
           .setTitle("Voice recognition unavailable")
           .setMessage(
@@ -540,8 +533,10 @@ class MainActivity : Activity() {
   }
 
   private fun startVoice() {
-    startForegroundService(
-        Intent(this, VoiceService::class.java).setAction(if (direct) "TALK" else "WAKE"))
+    runCatching {
+      startForegroundService(
+          Intent(this, VoiceService::class.java).setAction(if (direct) "TALK" else "WAKE"))
+    }.onFailure { voiceHelp() }
   }
 
   override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
@@ -598,7 +593,7 @@ class MainActivity : Activity() {
       return
     }
     if (r == 1 && g.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoice()
-    else toast("Microphone permission needed for voice.")
+    else if (r == 1) voiceHelp()
   }
 
   private fun today() {
@@ -813,6 +808,7 @@ class MainActivity : Activity() {
       wall = null
       render(2)
     }
+    button("Voice check") { voiceHelp() }
     label("Assistant language", 15, blue)
     fun selector(options: Array<String>, choice: Int) =
         Spinner(this).apply {
@@ -2039,23 +2035,71 @@ class MainActivity : Activity() {
   private var busyChat = false
   private var chatId = 0
 
+  private fun localDesk() {
+    label(tr("On this phone", "ఈ ఫోన్‌లో", "इस फ़ोन पर"), 18, blue)
+    label(tr("Try 25 × 45, time, date or add task Study.",
+        "25 × 45, సమయం ఎంత, ఈ రోజు తేదీ లేదా పని జోడించు చదువు అని టైప్ చేయండి.",
+        "25 × 45, कितने बजे हैं, आज की तारीख या काम जोड़ो पढ़ाई लिखें।"), 15, muted)
+    val field = EditText(this).apply {
+      hint = tr("Type a local command", "ఇక్కడ టైప్ చేయండి", "कमांड लिखें")
+      isSaveEnabled = false
+      setSingleLine(true)
+      imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+      filters = arrayOf(android.text.InputFilter.LengthFilter(500))
+      setTextColor(ink6)
+      setHintTextColor(muted)
+      body.addView(this, -1, -2)
+    }
+    val answer = label("", 17).apply {
+      visibility = View.GONE
+      accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+      background = GradientDrawable().apply { setColor(panel); cornerRadius = dp(16).toFloat() }
+      setPadding(dp(16), dp(14), dp(16), dp(14))
+    }
+    fun submit(raw: String) {
+      val q = raw.trim()
+      if (q.isEmpty()) return
+      val result = runCatching { Brain.local(this, Offline.expression(q)) }
+          .getOrElse { "Local storage unavailable. Please try again." }
+      answer.text = result ?: tr("Try time, date, a calculation, add task or remember.",
+          "సమయం ఎంత, ఈ రోజు తేదీ, పని జోడించు లేదా గుర్తుంచుకో అని ప్రయత్నించండి.",
+          "समय, तारीख, गणना, काम जोड़ो या याद रखो आज़माएं।")
+      answer.visibility = View.VISIBLE
+      if (result != null) field.text.clear()
+    }
+    field.setOnEditorActionListener { _, id, _ ->
+      if (id == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+        submit(field.text.toString())
+        true
+      } else false
+    }
+    body.addView(row(tile(tr("Run", "చేయి", "चलाएँ"), true) { submit(field.text.toString()) },
+        tile(tr("Time", "సమయం", "समय")) { submit("time") },
+        tile(tr("Date", "తేదీ", "तारीख")) { submit("date") }))
+  }
+
   private fun geminiPage() {
-    label("Chat", 28)
-    body.addView(row(tile("Offline chat") { offlineChat() }, tile("Incognito") { incognito6() }))
+    label(tr("Chat", "సంభాషణ", "चैट"), 28)
     if (Brain.key.isBlank()) {
-      label(tr("Chat with Chanakya", "చాణక్యతో మాట్లాడండి", "चाणक्य से बात करें"), 20, blue)
+      localDesk()
+      label(tr("Cloud AI", "క్లౌడ్ AI", "क्लाउड AI"), 18, blue)
       if (!business7.configured) {
-        label("Offline mode • account server not set up yet. Local commands are available.", 15, muted)
+        label(tr("This preview works locally until the account server is connected.",
+            "సర్వర్ కనెక్ట్ అయ్యే వరకు ఈ ప్రివ్యూలో స్థానిక పనులు మాత్రమే అందుబాటులో ఉంటాయి.",
+            "सर्वर जुड़ने तक इस प्रीव्यू में स्थानीय कमांड उपलब्ध हैं।"), 15, muted)
       } else if (!business7.signedIn) {
-        label("Sign in with Google, then enter the one-time login code here. Choose whether to enable cloud AI.", 15, muted)
+        button(tr("Continue with Google", "Googleతో కొనసాగండి", "Google से जारी रखें")) {
+          business7.signIn()
+        }
+        button("Enter code manually") { business7.enterCode() }
       } else {
         button("Enable cloud AI") { business7.enableAI() }
       }
-      button(if (business7.signedIn) "Account & sign out" else "Account & Google sign-in") {
-        Advanced.unlock(this, 170)
-      }
+      button("Account & backups") { Advanced.unlock(this, 170) }
+      if (OnDevice.installed(this)) button("Offline model") { offlineChat() }
       return
     }
+    body.addView(row(tile("Offline chat") { offlineChat() }, tile("Incognito") { incognito6() }))
     label("Chanakya AI   •   Gemini", 15, blue)
     button("My AI usage   •   Free & Plus") { business7.usage() }
     button("Account & Plus") { Advanced.unlock(this, 170) }
@@ -2130,8 +2174,12 @@ class MainActivity : Activity() {
   }
 
   private fun tools() {
-    label("All tools", 25)
-    button("Command Centre   •   V9") { render(21) }
+    label(tr("All tools", "అన్ని సాధనాలు", "सभी टूल"), 25)
+    body.addView(row(shortcut6("Guru", 8) { render(4) },
+        shortcut6(tr("Farmer", "రైతు", "किसान"), 9) { render(6) },
+        shortcut6(tr("Schemes", "పథకాలు", "योजनाएँ"), 10) { scheme() }))
+    button(tr("My daily briefing", "ఈ రోజు వివరాలు", "आज का सारांश")) { Advanced.unlock(this, 136) }
+    button("Command Centre   •   V10") { render(21) }
     body.addView(
         row(
             tile("Phone & SMS") { render(16) },
@@ -2502,6 +2550,25 @@ class MainActivity : Activity() {
 
   private var training: WakeMic? = null
   private var trainingDialog: AlertDialog? = null
+
+  private fun voiceHelp() {
+    val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    val recognition = VoiceService.supported(this)
+    val lines = listOf(
+        if (mic) "Microphone allowed" else "Allow the microphone to use voice",
+        if (recognition) "On-device speech available" else "Needs Android 12+ with on-device speech",
+        "Language • " + prefs.getString("language", "en-IN"),
+        "If speech fails, check the downloaded speech language in Android settings.")
+    AlertDialog.Builder(this)
+        .setTitle(tr("Voice check", "వాయిస్ తనిఖీ", "आवाज़ की जाँच"))
+        .setMessage(lines.joinToString("\n\n"))
+        .setPositiveButton("App settings") { _, _ ->
+          runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+              android.net.Uri.parse("package:" + packageName))) }.onFailure { toast("Settings unavailable") }
+        }
+        .setNeutralButton("Type instead") { _, _ -> render(8) }
+        .setNegativeButton("Close", null).show()
+  }
 
   private fun wakeSetup() {
     if (GeminiLive.status != "Idle") {
