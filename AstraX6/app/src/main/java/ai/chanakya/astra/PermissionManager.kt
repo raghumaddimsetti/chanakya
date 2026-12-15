@@ -47,7 +47,7 @@ class PermissionManager(private val a: Activity) {
         if (READ_PHONE_STATE in declared)
             add(Step("Phone state", "Allows access to call status. No automatic hang-up is enabled. Skip unless testing call state.", READ_PHONE_STATE))
         if (RECEIVE_SMS in declared)
-            add(Step("Incoming SMS", "Pilot only. Allows access to incoming SMS, including private codes. No incoming message scanner is installed. Recommended choice is Skip.", RECEIVE_SMS))
+            add(Step("Incoming SMS", "Pilot only. Allows access to incoming SMS, including private codes. Optional local scam checks only run after you enable Guardian SMS alerts.", RECEIVE_SMS))
         if (READ_SMS in declared)
             add(Step("SMS history", "Allows the local phone desk to read SMS including private messages. Skip to paste selected text manually.", READ_SMS))
         add(Step("Display over apps", "Allow floating controls over other apps. Choose Chanakya in the list if prompted.", kind = Kind.OVERLAY))

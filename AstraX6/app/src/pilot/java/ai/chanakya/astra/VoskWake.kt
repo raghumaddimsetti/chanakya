@@ -36,10 +36,10 @@ internal class VoskWake(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun listen(active: () -> Boolean): Boolean {
+    fun listen(phrases: List<String> = VoiceControl.sounds, match: (String) -> Boolean = VoiceControl::wake, onSamples: (ShortArray,Int) -> Unit = { _,_ -> }, active: () -> Boolean): Boolean {
         val loaded = model ?: load().also { model = it }
         if (!active()) return false
-        val grammar = JSONArray(VoiceControl.sounds + "[unk]").toString()
+        val grammar = JSONArray(phrases + "[unk]").toString()
         Recognizer(loaded, 16000f, grammar).use { decoder ->
             val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT)
@@ -55,10 +55,11 @@ internal class VoskWake(private val context: Context) {
                 while (active()) {
                     val n = mic.read(samples,0,samples.size)
                     check(n > 0)
+                    onSamples(samples,n)
                     val final = decoder.acceptWaveForm(samples,n)
                     val text = if (final) JSONObject(decoder.result).optString("text")
                         else JSONObject(decoder.partialResult).optString("partial")
-                    if ((final || prior == text) && VoiceControl.wake(text)) return true
+                    if ((final || prior == text) && match(text)) return true
                     prior = if (final) "" else text
                 }
             } finally {

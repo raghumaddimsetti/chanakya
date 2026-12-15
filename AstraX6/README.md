@@ -1,3 +1,5 @@
+[Scam Shield pilot setup and limitations](SCAM_SHIELD.md) • 10.7
+
 See [Vosk pilot setup and test limits](VOSK_PILOT.md) for version 10.6.
 
 # Chanakya Astra X 10.5 • screen-off wake

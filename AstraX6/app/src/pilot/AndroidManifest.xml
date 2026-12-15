@@ -4,6 +4,14 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.TURN_SCREEN_ON"/>
     <application>
+        <activity android:name=".ShieldActivity" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar"/>
+        <service android:name=".ChanakayaCallScreeningService" android:permission="android.permission.BIND_SCREENING_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.telecom.CallScreeningService"/></intent-filter>
+        </service>
+        <receiver android:name=".FakeSmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter><action android:name="android.provider.Telephony.SMS_RECEIVED"/></intent-filter>
+        </receiver>
+        <service android:name=".LiveCallScamMonitor" android:foregroundServiceType="microphone" android:exported="false"/>
         <service android:name=".ChanakayaVoiceService" android:foregroundServiceType="microphone" android:exported="false" android:stopWithTask="false"/>
         <service android:name=".ChanakayaAccessibilityService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:label="@string/control_name" android:exported="true">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

@@ -548,6 +548,7 @@ class MainActivity : Activity() {
   }
 
   private fun voice(now: Boolean) {
+    if (OfflineWake.monitoring) { toast("Stop the live scam monitor first."); return }
     if (OfflineWake.active) { toast("Stop Vosk in Hands-free first."); return }
     if (GeminiLive.status != "Idle") {
       render(10)
@@ -1080,6 +1081,7 @@ class MainActivity : Activity() {
   }
 
   private fun guardian() {
+    val shield = Intent().setClassName(packageName, "ai.chanakya.astra.ShieldActivity")
     AlertDialog.Builder(this)
         .setTitle("Guardian")
         .setItems(
@@ -1093,10 +1095,11 @@ class MainActivity : Activity() {
                 "Loan offer",
                 "Deepfake checklist",
                 "Fraud helpline",
-            )) { _, index ->
+            ) + (if (shield.resolveActivity(packageManager) != null) arrayOf("Scam Shield • calls and SMS") else emptyArray<String>())) { _, index ->
               when (index) {
                 0 -> guardianText()
                 8 -> safety()
+                9 -> startActivity(shield)
                 4 -> render(7)
                 5 ->
                     startActivityForResult(
@@ -2739,6 +2742,7 @@ class MainActivity : Activity() {
   }
 
   private fun beginLive(data: Intent?) {
+    if (OfflineWake.monitoring) { toast("Stop the live scam monitor first."); return }
     if (OfflineWake.active) { toast("Stop Vosk in Hands-free first."); return }
     if (Brain.key.isBlank() || Brain.session.endpoint.isNotBlank()) return
     val i = Intent(this, GeminiLive::class.java)
@@ -2806,6 +2810,7 @@ class MainActivity : Activity() {
   }
 
   private fun wakeSetup() {
+    if (OfflineWake.monitoring) { toast("Stop the live scam monitor first."); return }
     if (OfflineWake.active) {
       AlertDialog.Builder(this).setTitle("Vosk listening").setPositiveButton("Stop") { _, _ -> OfflineWake.stop(this) }.setNegativeButton("Keep listening", null).show()
       return

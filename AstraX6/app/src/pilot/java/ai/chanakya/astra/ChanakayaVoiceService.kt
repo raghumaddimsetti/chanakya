@@ -40,6 +40,7 @@ class ChanakayaVoiceService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "START" && OfflineWake.monitoring) { shutdown("Stop the live scam monitor first."); return START_NOT_STICKY }
         if (intent?.action != "START" || !allowed(Manifest.permission.RECORD_AUDIO)) {
             shutdown()
             return START_NOT_STICKY
@@ -59,7 +60,7 @@ class ChanakayaVoiceService : Service() {
             .addAction(Notification.Action.Builder(null,"Stop",stop).build()).setOngoing(true).build()
         try {
             startForeground(806,notification)
-            check(VoiceService.phase in listOf(VoicePhase.OFF,VoicePhase.ERROR) && GeminiLive.status == "Idle")
+            check(!OfflineWake.monitoring && VoiceService.phase in listOf(VoicePhase.OFF,VoicePhase.ERROR) && GeminiLive.status == "Idle")
             check(SpeechRecognizer.isRecognitionAvailable(this) && !low())
             active = true
             OfflineWake.active = true

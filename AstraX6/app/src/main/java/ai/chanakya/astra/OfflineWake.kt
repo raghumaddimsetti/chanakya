@@ -10,6 +10,7 @@ import android.provider.Settings
 
 object OfflineWake {
     @Volatile var active = false
+    @Volatile var monitoring = false
     private fun intent(a: Activity) = Intent().setClassName(a.packageName,
         "ai.chanakya.astra.ChanakayaVoiceService")
     fun available(a: Activity) = a.packageManager.resolveService(intent(a), 0) != null

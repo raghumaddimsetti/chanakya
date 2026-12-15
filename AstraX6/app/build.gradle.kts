@@ -1,6 +1,6 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android { namespace = "ai.chanakya.astra"; compileSdk = 36
- defaultConfig { applicationId = "ai.chanakya.astra.business"; minSdk = 26; targetSdk = 36; versionCode = 106; versionName = "10.6" }
+ defaultConfig { applicationId = "ai.chanakya.astra.business"; minSdk = 26; targetSdk = 36; versionCode = 107; versionName = "10.7" }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }; kotlinOptions { jvmTarget = "17" }
 }
 dependencies { implementation("com.google.mediapipe:tasks-genai:0.10.24") }
