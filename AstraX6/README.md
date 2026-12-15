@@ -1,3 +1,15 @@
+# Chanakya Astra X 9 • customer AI preview
+
+The Play build uses the business service for Gemini chat, transcribed voice questions and selected images. Customers sign in through the browser, enter the three-minute login code in Account, then choose Allow cloud AI. Chat restores the encrypted account session on launch. Use My AI usage to check quotas or Turn off cloud AI to stay local. After seven days sign out and sign in again.
+
+The preview installs alongside V8 with its own local data. Build with ./gradlew -Ppreview9 :app:assemblePilotDebug. The pilot starts offline. For owner testing only, use Account → Set trusted HTTPS server with your deployed business service before signing in. Never use an untrusted server. The customer Play build embeds the public service origin via business/build-play.sh. See business/README.md for setup.
+
+No Gemini key entry is needed. Direct Gemini Live streaming, private relay lights and private cloud speech are unavailable in this version. Use Tap to speak for one turn at a time. Other integrations such as custom Picovoice activation remain separate. The preview has no Play checkout.
+
+## V8 historical notes
+
+The following describes earlier versions. Follow the V9 instructions above for cloud AI, builds and sign-in.
+
 # Chanakya Astra X 8.1 • Android pilot
 
 The recovery APK installs separately. Keep V8 installed to retain its local data. No records or permissions transfer automatically. Build with ./gradlew -Precovery :app:assemblePilotDebug and run ./gradlew :app:testPilotDebugUnitTest for the launch test. The default pilot keeps its original application ID and requires the original signing key for updates.

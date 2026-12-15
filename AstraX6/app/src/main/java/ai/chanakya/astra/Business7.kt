@@ -7,7 +7,7 @@ import android.widget.*
 import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 
-class Business7(private val a: Activity) {
+class Business7(private val a: Activity, private val refresh: () -> Unit) {
   private val prefs = a.getSharedPreferences("business7", 0)
   private val store by lazy {
     Store7(a) { purchase ->
@@ -169,6 +169,54 @@ class Business7(private val a: Activity) {
         .onFailure { message("Browser unavailable") }
   }
 
+  val signedIn get() = uid.isNotBlank()
+  val configured get() = origin.isNotBlank()
+
+  fun restoreAI(): Boolean {
+    if (!signedIn || !prefs.getBoolean("allowAI", false)) return false
+    return runCatching {
+      val target = Backup7.origin(origin)
+      val session = JSONObject(Vault.get(a, "account7") ?: error("Sign in again"))
+      check(session.getString("origin") == target && session.getString("uid") == uid)
+      val token = session.getString("token")
+      check(token.isNotBlank())
+      val next = Brain.Session(token, target + "/api", "managed")
+      if (Brain.session != next) Brain.session = next
+      true
+    }.getOrDefault(false)
+  }
+
+  fun disconnectAI() {
+    prefs.edit().remove("allowAI").apply()
+    Brain.session = Brain.Session()
+    Thread { Brain.clear() }.start()
+    refresh()
+  }
+
+  fun enableAI() {
+    if (!signedIn) return menu()
+    choose("Allow Chanakya and Google Gemini to process your questions, voice transcripts, recent chat, saved AI preferences, memories and selected photos? Turn off anytime in Chat.",
+        listOf("Allow cloud AI", "Keep offline")) { choice ->
+      if (choice == 0) {
+        prefs.edit().putBoolean("allowAI", true).apply()
+        if (!restoreAI()) message("Please sign out and sign in again.")
+        refresh()
+      } else disconnectAI()
+    }
+  }
+
+  fun usage() {
+    work({ post("usage") }) { u ->
+      val title = u.getString("plan") + "  •  " + u.getString("day") +
+          (if (u.optBoolean("ready")) "" else "  •  AI unavailable")
+      choose(title, listOf(
+          "AI requests   " + u.getInt("used") + " / " + u.getInt("limit"),
+          "Photos   " + u.getInt("images") + " / " + u.getInt("photoLimit"),
+          "Resets at midnight IST • forwarded attempts count",
+          "Account & Plus")) { if (it == 3) Advanced.unlock(a, 170) }
+    }
+  }
+
   fun menu() {
     if (uid.isEmpty()) {
       val options = mutableListOf("Encrypted file backup", "Restore encrypted file")
@@ -193,7 +241,7 @@ class Business7(private val a: Activity) {
               2 -> if (origin.isNotBlank()) browser(origin + "/login") else configure()
               3 -> {
                 val target = origin
-                ask("Code from your server • valid 3 minutes", true) { code ->
+                ask("Google sign-in code • valid 3 minutes", true) { code ->
                   work({ post("pair", JSONObject().put("code", code.trim())) }) { data ->
                     if (origin == target)
                         runCatching {
@@ -204,7 +252,7 @@ class Business7(private val a: Activity) {
                                   .putString("uid", user)
                                   .putBoolean("analytics", false)
                                   .apply()
-                              menu()
+                              enableAI()
                             }
                             .onFailure { message("Account storage unavailable") }
                   }
@@ -221,7 +269,7 @@ class Business7(private val a: Activity) {
         listOf(
             "Back up to cloud",
             "Restore cloud backup",
-            "Astra Plus • second backup",
+            "Astra Plus • AI quota & backup",
             "Usage analytics • " + if (enabled) "On" else "Off",
             "Delete cloud backups",
             "Sign out",
@@ -320,11 +368,14 @@ class Business7(private val a: Activity) {
   }
 
   private fun clear() {
+    disconnectAI()
     Vault.remove(a, "account7")
     prefs.edit().clear().apply()
+    refresh()
   }
 
   private fun logout() {
+    disconnectAI()
     executor.execute {
       val ok = runCatching { post("logout") }.isSuccess
       a.runOnUiThread {

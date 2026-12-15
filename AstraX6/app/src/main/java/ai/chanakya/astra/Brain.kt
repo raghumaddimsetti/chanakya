@@ -36,7 +36,7 @@ object Brain {
                 clear()
                 prior = active
             }
-            if (active.key.isBlank()) return "Connect AI in Settings first."
+            if (active.key.isBlank()) return "Open Chat to enable Chanakya AI."
             val contents = JSONArray()
             if(!isolated)for (i in 0 until history.length()) contents.put(history.get(i))
             fun turn(role: String, s: String) =
@@ -55,14 +55,8 @@ object Brain {
                             )
                     )
             contents.put(user)
-            require(model.matches(Regex("[A-Za-z0-9._-]+")))
-            val c =
-                URL(
-                        if (active.endpoint.isNotEmpty()) active.endpoint + "/ask"
-                        else
-                            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
-                    )
-                    .openConnection() as HttpsURLConnection
+            require(model == "managed" && active.endpoint.endsWith("/api"))
+            val c = URL(active.endpoint + "/ask").openConnection() as HttpsURLConnection
             try {
                 c.requestMethod = "POST"
                 c.connectTimeout = 15000
@@ -70,8 +64,7 @@ object Brain {
                 c.doOutput = true
                 c.instanceFollowRedirects = false
                 c.setRequestProperty("Content-Type", "application/json")
-                if (active.endpoint.isEmpty()) c.setRequestProperty("x-goog-api-key", active.key)
-                else c.setRequestProperty("Authorization", "Bearer " + active.key)
+                c.setRequestProperty("Authorization", "Bearer " + active.key)
                 val body =
                     JSONObject()
                         .put("contents", contents)
@@ -91,8 +84,13 @@ object Brain {
                                 ),
                         )
                 c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                if (c.responseCode !in 200..299)
-                    return "AI request failed. " + Gemini.issue(c.responseCode)
+                when (c.responseCode) {
+                    200 -> Unit
+                    401 -> return "Sign-in expired. Open Account, sign out and sign in again."
+                    413 -> return "Please shorten your question or clear the conversation."
+                    429 -> return "Daily AI or photo limit reached. Check My AI usage. Resets at midnight IST."
+                    else -> return "Chanakya AI is unavailable. Try again later or use offline chat."
+                }
                 val reply =
                     JSONObject(c.inputStream.bufferedReader().use { it.readText() })
                         .getJSONArray("candidates")

@@ -22,7 +22,7 @@ class SpeechAudio(private val bytes: ByteArray) : MediaDataSource() {
 
     companion object {
         fun request(session: Brain.Session, text: String, language: String): SpeechAudio {
-            require(session.endpoint.isNotBlank())
+            require(session.endpoint.isNotBlank() && session.model != "managed")
             val c = URL(session.endpoint + "/speech").openConnection() as HttpsURLConnection
             try {
                 c.requestMethod = "POST"

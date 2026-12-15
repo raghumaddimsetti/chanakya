@@ -5,6 +5,7 @@ from urllib.parse import urlencode, quote
 from contextlib import closing
 from flask import Flask, request, abort, session, redirect, render_template
 import requests
+from managed import relay
 from google.oauth2 import id_token
 from google.auth.transport.requests import Request, AuthorizedSession
 import google.auth
@@ -23,6 +24,8 @@ def db():
     return sqlite3.connect(os.getenv('ASTRA_DB','accounts.db'), timeout=10)
 with closing(db()) as c:
     c.executescript("""
+    CREATE TABLE IF NOT EXISTS ai_daily(uid TEXT,day TEXT,total INTEGER,images INTEGER,PRIMARY KEY(uid,day));
+    CREATE TABLE IF NOT EXISTS ai_budget(day TEXT PRIMARY KEY,total INTEGER);
     CREATE TABLE IF NOT EXISTS invites(uid TEXT PRIMARY KEY,code TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS referrals(uid TEXT PRIMARY KEY,inviter TEXT);
     CREATE TABLE IF NOT EXISTS settlements(month TEXT PRIMARY KEY,net_paise INTEGER);
@@ -117,6 +120,8 @@ def api(op):
         if not row:
             abort(401)
         uid=row[0]
+        if op in ('ask','usage'):
+            return relay(c,uid,data,now(),op=='usage')
         slot=data.get("slot","main")
         if slot not in ("main","extra"):
             abort(400)
@@ -135,7 +140,7 @@ def api(op):
             c.execute("delete from auth where digest=?",(key,))
         elif op=='delete':
             c.execute("delete from referrals where inviter=?",(uid,))
-            for table in ('invites','referrals','auth','backup','metrics','plans','users'):
+            for table in ('ai_daily','invites','referrals','auth','backup','metrics','plans','users'):
                 c.execute("delete from "+table+" where uid=?",(uid,))
         elif op=='backup':
             if slot=="extra" and not c.execute("select 1 from plans where uid=? and expires>?",(uid,now())).fetchone():

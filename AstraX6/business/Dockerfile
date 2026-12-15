@@ -2,7 +2,7 @@ FROM python:3.12-slim
 WORKDIR /service
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --uid 12001 --create-home astra && mkdir /data && chown astra /data
-COPY service.py settlement.py .
+COPY service.py managed.py settlement.py .
 COPY templates templates
 USER astra
 ENV ASTRA_DB=/data/accounts.db

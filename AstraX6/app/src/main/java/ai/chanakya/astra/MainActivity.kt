@@ -13,7 +13,12 @@ import android.widget.*
 import org.json.JSONArray
 
 class MainActivity : Activity() {
-  private val business7 by lazy { Business7(this) }
+  private val business7 by lazy { Business7(this) {
+    chat.clear()
+    chatId++
+    busyChat = false
+    if (!isDestroyed && !isFinishing) render(if (page == 8 || Brain.key.isNotBlank()) 8 else page)
+  } }
   private val prefs by lazy { getSharedPreferences("settings", 0) }
   private val codes =
       arrayOf(
@@ -91,6 +96,7 @@ class MainActivity : Activity() {
     Brain.facts = runCatching { Vault.get(this, "facts").orEmpty() }.getOrDefault("")
     val file = java.io.File(noBackupFilesDir, "wall.jpg")
     if (file.isFile) wall = wallpaperBitmap { android.graphics.BitmapFactory.decodeFile(file.path, it) }
+    business7.restoreAI()
     direct = savedInstanceState?.getBoolean("direct") ?: false
     render(savedInstanceState?.getInt("tab") ?: if (intent.action == "astra.life") 9 else 0)
   }
@@ -318,7 +324,7 @@ class MainActivity : Activity() {
       }
       label("ASTRA X   /   PERSONAL INTELLIGENCE", 10, blue, true).letterSpacing = .13f
     } else {
-      val back = label("‹    CHANAKYA     /     ASTRA X    8", 12, blue)
+      val back = label("‹    CHANAKYA     /     ASTRA X    9", 12, blue)
       back.minimumHeight = dp(44)
       back.gravity = Gravity.CENTER_VERTICAL
       back.setOnClickListener { render(0) }
@@ -412,8 +418,7 @@ class MainActivity : Activity() {
             VoicePhase.OFF ->
                 if (orb.offline) "Offline   ·   Mic off"
                 else if (Brain.key.isBlank()) "Local commands  ·  Mic off"
-                else if (Brain.session.endpoint.isBlank()) "Gemini connected  ·  Mic off"
-                else "Private server  ·  Mic off"
+                else "Chanakya AI  ·  Mic off"
             VoicePhase.STARTING -> "Starting microphone…"
             VoicePhase.STANDBY -> "Say “Chanakya”"
             VoicePhase.LISTENING -> tr("Listening…", "వింటున్నాను…", "सुन रहा हूँ…")
@@ -453,8 +458,8 @@ class MainActivity : Activity() {
     body.addView(
         row(
             tile("Hands-free") { wakeSetup() },
-            tile(if (Brain.key.isBlank()) "Connect AI" else "Live voice") {
-              render(if (Brain.key.isBlank()) 8 else 10)
+            tile("Chanakya AI") {
+              render(8)
             }))
     if (prefs.getBoolean("twin8", false)) {
       val due =
@@ -710,8 +715,8 @@ class MainActivity : Activity() {
 
   private fun scheme(niti: Boolean = false) {
     if (Brain.key.isBlank()) {
-      toast("Configure Gemini in Settings first.")
-      render(2)
+      toast("Enable Chanakya AI in Chat")
+      render(8)
       return
     }
     input(
@@ -879,59 +884,8 @@ class MainActivity : Activity() {
       prefs.edit().putBoolean("personalWake", false).apply()
       toast("Restart standby for the change.")
     }
-    button("Gemini • connect, test or chat") { render(8) }
-    body.addView(
-        Switch(this).apply {
-          text =
-              "Cloud voice via private server • sends AI reply text to Google Cloud TTS. Charges may apply."
-          isChecked = prefs.getBoolean("cloudVoice", false)
-          setOnCheckedChangeListener { _, checked ->
-            prefs.edit().putBoolean("cloudVoice", checked).apply()
-          }
-        })
-    button("Use private HTTPS server") {
-      input("Trusted server • https://host") {
-        val base = it.trimEnd('/')
-        val uri = android.net.Uri.parse(base)
-        if (uri.scheme != "https" ||
-            uri.host.isNullOrBlank() ||
-            uri.userInfo != null ||
-            !uri.path.isNullOrEmpty() ||
-            uri.query != null ||
-            uri.fragment != null) {
-          toast("Enter an HTTPS server origin only.")
-          return@input
-        }
-        val token =
-            EditText(this).apply {
-              hint = "Server access token"
-              inputType = 129
-              isSaveEnabled = false
-            }
-        AlertDialog.Builder(this)
-            .setTitle("Trust " + uri.host + "?")
-            .setMessage(
-                "This server receives AI questions, selected images and saved preference for Gemini. Light commands use its configured device. Enter only your server token.")
-            .setView(token)
-            .setPositiveButton("Connect") { _, _ ->
-              if (token.text.length >= 32) {
-                chat.clear()
-                Brain.session = Brain.Session(token.text.toString(), base)
-                toast("Server configured for this session.")
-              } else toast("Token too short")
-              token.text.clear()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-      }
-    }
-    button("Disconnect & clear chat") {
-      chat.clear()
-      stopService(Intent(this, GeminiLive::class.java))
-      Brain.session = Brain.Session()
-      Thread { Brain.clear() }.start()
-      toast("Disconnected")
-    }
+    button("Chanakya AI • Chat & usage") { render(8) }
+    if (Brain.key.isNotBlank()) button("Turn off cloud AI") { business7.disconnectAI() }
     label("Offline model", 20)
     label(
         "Import a trusted MediaPipe .task model up to 4 GiB. Needs compatible hardware and free space. Model files are stored privately on this phone.",
@@ -1115,8 +1069,8 @@ class MainActivity : Activity() {
     )
     button("Live preview • three frames") {
       if (Brain.key.isBlank()) {
-        toast("Configure Gemini first")
-        render(2)
+        toast("Enable Chanakya AI in Chat")
+        render(8)
       } else if (checkSelfPermission(Manifest.permission.CAMERA) ==
           PackageManager.PERMISSION_GRANTED)
           startActivity(Intent(this, LiveVision::class.java))
@@ -1124,8 +1078,8 @@ class MainActivity : Activity() {
     }
     button("Capture photo") {
       if (Brain.key.isBlank()) {
-        toast("Configure Gemini first")
-        render(2)
+        toast("Enable Chanakya AI in Chat")
+        render(8)
       } else {
         android.app.AlertDialog.Builder(this@MainActivity)
             .setMessage(
@@ -1151,8 +1105,8 @@ class MainActivity : Activity() {
     }
     button("Choose photo or screenshot") {
       if (Brain.key.isBlank()) {
-        toast("Configure Gemini first")
-        render(2)
+        toast("Enable Chanakya AI in Chat")
+        render(8)
       } else {
         android.app.AlertDialog.Builder(this@MainActivity)
             .setMessage(
@@ -1676,8 +1630,8 @@ class MainActivity : Activity() {
 
   private fun switchLamp(on: Boolean) {
     val session = Brain.session
-    if (session.endpoint.isBlank()) {
-      toast("Configure a private server with a light first.")
+    if (session.endpoint.isBlank() || session.model == "managed") {
+      toast("Smart lights are unavailable on the managed AI service.")
       return
     }
     Thread {
@@ -2083,100 +2037,28 @@ class MainActivity : Activity() {
 
   private val chat = mutableListOf<Pair<String, String>>()
   private var busyChat = false
-  private var checking = false
   private var chatId = 0
 
   private fun geminiPage() {
     label("Chat", 28)
     body.addView(row(tile("Offline chat") { offlineChat() }, tile("Incognito") { incognito6() }))
-    if (Brain.key.isNotBlank()) button("Live conversation") { render(10) }
     if (Brain.key.isBlank()) {
-      label(
-          tr(
-              "Connect once per app session",
-              "ఈ సెషన్ కోసం కనెక్ట్ చేయండి",
-              "इस सत्र के लिए कनेक्ट करें",
-          ),
-          18,
-          blue,
-      )
-      label(
-          "Use a personal Gemini API key from Google AI Studio. It stays in memory for this session. Never share it in chat.",
-          15,
-          muted,
-      )
-      button("Open Google AI Studio") { web("https://aistudio.google.com/apikey") }
-      val key =
-          EditText(this).apply {
-            setTextColor(ink6)
-            setHintTextColor(muted)
-            hint = "Gemini API key"
-            inputType = 129
-            isSaveEnabled = false
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            body.addView(this)
-          }
-      val model =
-          EditText(this).apply {
-            setTextColor(ink6)
-            setHintTextColor(muted)
-            hint = "Optional model ID • auto-select Flash"
-            isSingleLine = true
-            body.addView(this)
-          }
-      label(
-          "The test sends only “Reply with OK” to Google. Later AI requests include recent context, preferences and shared memories. Usage charges may apply.",
-          14,
-          muted,
-      )
-      val status = label(if (checking) "Testing…" else "", 15, blue)
-      button("Test & Connect") {
-        if (checking) return@button
-        val token = key.text.toString().trim()
-        val name = model.text.toString().trim().removePrefix("models/")
-        if (token.isBlank()) {
-          status.text = "Enter a key first."
-          return@button
-        }
-        val old = Brain.session
-        key.text.clear()
-        checking = true
-        status.text = "Testing Gemini…"
-        Thread {
-              val result = runCatching { Gemini.verify(token, name) }
-              runOnUiThread {
-                checking = false
-                if (isDestroyed || isFinishing || old !== Brain.session) return@runOnUiThread
-                result
-                    .onSuccess {
-                      Brain.session = Brain.Session(token, model = it)
-                      chat.clear()
-                      if (page == 8) render(8) else if (page == 0) render(0)
-                      toast("Gemini connected • $it")
-                    }
-                    .onFailure {
-                      val why =
-                          when (it) {
-                            is IllegalArgumentException -> "Check your key or model ID."
-                            is IllegalStateException -> it.message ?: "Gemini did not respond."
-                            else -> "Connection failed. Check your internet and retry."
-                          }
-                      status.text = why
-                      toast(why)
-                    }
-              }
-            }
-            .start()
+      label(tr("Chat with Chanakya", "చాణక్యతో మాట్లాడండి", "चाणक्य से बात करें"), 20, blue)
+      if (!business7.configured) {
+        label("Offline mode • account server not set up yet. Local commands are available.", 15, muted)
+      } else if (!business7.signedIn) {
+        label("Sign in with Google, then enter the one-time login code here. Choose whether to enable cloud AI.", 15, muted)
+      } else {
+        button("Enable cloud AI") { business7.enableAI() }
       }
-      button("Voice & language settings") { render(2) }
+      button(if (business7.signedIn) "Account & sign out" else "Account & Google sign-in") {
+        Advanced.unlock(this, 170)
+      }
       return
     }
-    label(
-        if (Brain.session.endpoint.isEmpty()) "Connected • " + Brain.session.model
-        else "Private server • configured",
-        15,
-        blue,
-    )
+    label("Chanakya AI   •   Gemini", 15, blue)
+    button("My AI usage   •   Free & Plus") { business7.usage() }
+    button("Account & Plus") { Advanced.unlock(this, 170) }
     label(
         tr(
             "Type in English, Telugu or Hindi.",
@@ -2244,16 +2126,12 @@ class MainActivity : Activity() {
       render(8)
     }
     button("Clear conversation") { reset() }
-    button("Disconnect") {
-      stopService(Intent(this, GeminiLive::class.java))
-      Brain.session = Brain.Session()
-      reset()
-    }
+    button("Turn off cloud AI") { business7.disconnectAI() }
   }
 
   private fun tools() {
     label("All tools", 25)
-    button("Command Centre   •   V8") { render(21) }
+    button("Command Centre   •   V9") { render(21) }
     body.addView(
         row(
             tile("Phone & SMS") { render(16) },
@@ -2289,7 +2167,7 @@ class MainActivity : Activity() {
     body.addView(row(tile("Life Mode") { render(9) }, tile("Village") { render(6) }))
     body.addView(
         row(
-            tile(if (Brain.key.isBlank()) "Connect Gemini" else "Gemini Chat", true) { render(8) },
+            tile(if (Brain.key.isBlank()) "Enable AI" else "Gemini Chat", true) { render(8) },
             tile(tr("Calculator", "లెక్కలు", "गणना")) {
               input("450 × 12  /  15% of 800") { s ->
                 info(
@@ -2519,6 +2397,15 @@ class MainActivity : Activity() {
 
   private fun livePage() {
     label("Gemini Live", 28)
+    if (Brain.key.isBlank() || Brain.session.endpoint.isNotEmpty()) {
+      label(
+          "Gemini Live streaming is unavailable here. Use Tap to speak for voice questions.",
+          15,
+          blue,
+      )
+      button("Open Chat") { render(8) }
+      return
+    }
     val state = label(GeminiLive.status, 18, blue)
     GeminiLive.observer = { state.text = it }
     label(
@@ -2527,15 +2414,6 @@ class MainActivity : Activity() {
         muted,
     )
     button("End live session") { stopService(Intent(this, GeminiLive::class.java)) }
-    if (Brain.key.isBlank() || Brain.session.endpoint.isNotEmpty()) {
-      label(
-          "Live needs a direct Gemini session. Disconnect the private server first if enabled.",
-          15,
-          blue,
-      )
-      button("Connect Gemini") { render(8) }
-      return
-    }
     button("Talk live") { requestLive(false) }
     button("Talk + share screen") { requestLive(true) }
     val voices = GeminiLive.voices
@@ -2907,7 +2785,7 @@ class MainActivity : Activity() {
         })
     button("Generate project steps with Gemini") {
       if (Brain.key.isBlank()) {
-        toast("Connect Gemini first")
+        toast("Enable cloud AI in Chat")
         render(8)
         return@button
       }
@@ -2997,7 +2875,7 @@ class MainActivity : Activity() {
     label(notes.ifBlank { "No notes yet" }, 16)
     button("Draft project work • Gemini") {
       if (Brain.key.isBlank()) {
-        toast("Connect Gemini first")
+        toast("Enable cloud AI in Chat")
         render(8)
         return@button
       }
@@ -3801,7 +3679,7 @@ class MainActivity : Activity() {
         return info(
             "Keep codes private", "Remove codes and sensitive details before AI processing.")
     if (Brain.session.key.isBlank())
-        return info("Connect Gemini first", "Return to Home and connect Gemini. No text was sent.")
+        return info("Enable cloud AI in Chat", "Open Chat and enable cloud AI. No text was sent.")
     val opts =
         if (callback != null) listOf("Translate to English")
         else
@@ -4613,7 +4491,7 @@ class MainActivity : Activity() {
 
   private fun isolated6(prompt: String, done: (String) -> Unit) {
     if (Brain.key.isBlank()) {
-      toast("Connect Gemini in Chat first")
+      toast("Enable cloud AI in Chat")
       return
     }
     val session = Brain.session

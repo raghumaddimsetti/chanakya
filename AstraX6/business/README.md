@@ -32,3 +32,11 @@ Authenticated accounts may request a referral code in Account → Invite & rewar
 The Play adapter accepts monthly base plans named monthly, student, family or business on the existing astra_plus product when Play makes them available. All are single-account variants with the same second backup slot. There is no student status check, family seat management or team billing. Do not advertise eligibility or shared benefits. No plans have been provisioned.
 
 The dashboard shows accepted invitation count and up to 12 manually reconciled monthly INR payouts. Run python settlement.py YYYY-MM NET_INR on the configured service host to insert one monthly total. Duplicate months are rejected. No automatic revenue feed is connected. In the Docker image the command is available alongside service.py.
+
+## V9 customer AI
+
+Deploy this service with managed.py. Configure GEMINI_API_KEY privately in the hosting secret manager and set GEMINI_MODEL to an available short model ID supporting generateContent. Optionally set GEMINI_VISION_MODEL for photos. Keep the key out of client builds, repositories, logs and chat. A missing key or model disables AI. Use a separate restricted project, set provider quotas and billing alerts, and test with a staged customer before distribution.
+
+Authenticated POST /api/usage returns plan, daily usage, photo count and configuration readiness. Readiness does not check upstream billing. POST /api/ask accepts alternating text turns ending in a user turn, the app system instruction and at most one final JPEG. Only generated text is returned. Server-selected models and a 1024 output token cap apply. Standard browser sign-in and Play verification are described above.
+
+Free allows 20 forwarded requests including up to 3 photos per IST day. Verified unexpired Plus allows 300 including up to 100 photos. AI_DAILY_CAP defaults to 1000 forwarded attempts across accounts, including failures. Zero disables forwarding. Attempts reserve quota before the upstream call. These are request counts, not a currency budget. All workers must share the same persistent SQLite database. No automatic retries on ambiguous upstream failures. Test with python -B -m unittest from this directory before deploying. Use the Play build script from the business folder after setting ASTRA_ORIGIN to the public HTTPS origin.

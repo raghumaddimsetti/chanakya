@@ -64,6 +64,56 @@ class Business(unittest.TestCase):
         self.api('logout')
         self.assertEqual(self.api('event',event='home').status_code,401)
 
+    def ask_ai(self, photo=False):
+        parts=[{'text':'hello'}]
+        if photo:
+            parts.append({'inlineData':{'mimeType':'image/jpeg','data':'/9j/AA=='}})
+        return self.api('ask',contents=[{'role':'user','parts':parts}],
+                        systemInstruction={'parts':[{'text':'Be concise'}]},
+                        generationConfig={'maxOutputTokens':99999}, model='ignored')
+
+    @patch.dict(os.environ, GEMINI_API_KEY='test-only', GEMINI_MODEL='test-model')
+    @patch('managed.requests.post')
+    def test_ai(self, post):
+        post.return_value.status_code=200
+        post.return_value.json.return_value={'candidates':[{'content':{'parts':[
+            {'thought':True,'text':'internal'},{'text':'ok'}]}}]}
+        self.assertEqual(self.client.post('/api/ask',json={}).status_code,401)
+        self.assertEqual(self.api('ask').status_code,400)
+        post.assert_not_called()
+        for i in range(20):
+            result=self.ask_ai(i<3)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json['candidates'][0]['content']['parts'],[{'text':'ok'}])
+            if i==2:
+                self.assertEqual(self.ask_ai(True).status_code,429)
+        self.assertEqual(self.ask_ai().status_code,429)
+        self.assertEqual(post.call_count,20)
+        self.assertEqual(post.call_args.kwargs['json']['generationConfig']['maxOutputTokens'],1024)
+        self.assertIn('/test-model:',post.call_args.args[0])
+        self.assertEqual(self.api('usage').json['used'],20)
+        with patch('service.verify_play',return_value=s.now()+1000):
+            self.api('verify',purchase='test-purchase-long')
+        self.assertEqual(self.api('usage').json['limit'],300)
+        self.assertEqual(self.ask_ai().status_code,200)
+        with patch('service.now',return_value=s.now()+86400):
+            self.assertEqual(self.api('usage').json['used'],0)
+        self.api('logout')
+        self.assertEqual(self.ask_ai().status_code,401)
+
+    @patch.dict(os.environ, GEMINI_API_KEY='', GEMINI_MODEL='test-model')
+    @patch('managed.requests.post')
+    def test_ai_outage(self, post):
+        self.assertFalse(self.api('usage').json['ready'])
+        self.assertEqual(self.ask_ai().status_code,503)
+        with patch.dict(os.environ, GEMINI_API_KEY='test-only',AI_DAILY_CAP='0'):
+            self.assertEqual(self.ask_ai().status_code,503)
+        post.assert_not_called()
+        with patch.dict(os.environ,GEMINI_API_KEY='test-only'):
+            post.return_value.status_code=500
+            self.assertEqual(self.ask_ai().status_code,503)
+            self.assertEqual(self.api('usage').json['used'],1)
+
 class PlayVerification(unittest.TestCase):
     @patch('service.google.auth.default',return_value=(object(),None))
     @patch('service.AuthorizedSession')
@@ -87,3 +137,4 @@ class PlayVerification(unittest.TestCase):
         payload["subscriptionState"]="SUBSCRIPTION_STATE_ACTIVE"
         payload["lineItems"][0]["productId"]="unknown"
         self.assertEqual(s.verify_play("example","correct"),0)
+

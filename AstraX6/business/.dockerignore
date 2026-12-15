@@ -5,3 +5,4 @@
 !requirements.txt
 !templates/
 !templates/dashboard.html
+!managed.py

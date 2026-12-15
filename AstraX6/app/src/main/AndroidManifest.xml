@@ -31,7 +31,7 @@
       <action android:name="android.intent.action.TTS_SERVICE" />
     </intent>
   </queries>
-  <application android:icon="@drawable/handsfree" android:label="Chanakya Astra X 8.1" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
+  <application android:icon="@drawable/handsfree" android:label="Chanakya Astra X 9" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
     <activity android:name=".LiveVision" android:exported="false" />
     <activity android:name=".MainActivity" android:exported="true">
       <intent-filter>
