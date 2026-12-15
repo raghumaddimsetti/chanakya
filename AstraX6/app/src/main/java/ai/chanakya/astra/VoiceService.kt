@@ -129,6 +129,8 @@ class VoiceService : Service(), RecognitionListener {
     if (running && i?.action == "INTERRUPT" && speaking) {
       player?.release()
       player = null
+      activeSpeech = null
+      spokenText = ""
       tts?.stop()
       speaking = false
       awake = true
@@ -245,11 +247,11 @@ class VoiceService : Service(), RecognitionListener {
           stopSelf()
           return START_NOT_STICKY
         }
-    tts =
+    tts = runCatching {
         TextToSpeech(this) { status ->
           if (running && status == TextToSpeech.SUCCESS) {
-            ready = true
-            tts?.language = Locale.forLanguageTag(lang)
+            ready = runCatching {
+            val support = tts?.setLanguage(Locale.forLanguageTag(lang)) ?: -1
             tts?.voices
                 ?.filter {
                   it.locale.language == Locale.forLanguageTag(lang).language &&
@@ -258,18 +260,21 @@ class VoiceService : Service(), RecognitionListener {
                 ?.maxByOrNull { it.quality + if (it.locale.toLanguageTag() == lang) 1000 else 0 }
                 ?.let { tts?.voice = it }
             tts?.setSpeechRate(0.97f)
+            support >= 0
+            }.getOrDefault(false)
           }
         }
+    }.getOrNull()
     tts?.setOnUtteranceProgressListener(
         object : UtteranceProgressListener() {
           override fun onStart(id: String?) {}
 
           override fun onDone(id: String?) {
-            resume()
+            finishSpeech(id, false)
           }
 
           override fun onError(id: String?) {
-            resume()
+            finishSpeech(id, true)
           }
         })
     listen()
@@ -277,7 +282,7 @@ class VoiceService : Service(), RecognitionListener {
   }
 
   private fun afterSpeech() {
-    if (standby && awake) lastTurn = SystemClock.elapsedRealtime()
+    if (awake) lastTurn = SystemClock.elapsedRealtime()
     schedule(220)
   }
 
@@ -285,9 +290,21 @@ class VoiceService : Service(), RecognitionListener {
       getSharedPreferences("settings", 0).getBoolean("follow5", false) &&
           !getSystemService(KeyguardManager::class.java).isDeviceLocked
 
-  private fun resume() {
+  private var activeSpeech: String? = null
+  private var spokenText = ""
+  private var speechNumber = 0
+
+  private fun captionIfUnlocked(text: String) {
+    if (!getSystemService(KeyguardManager::class.java).isDeviceLocked) caption?.invoke(text)
+  }
+
+  private fun finishSpeech(id: String?, failed: Boolean) {
     handler.post {
+      if (!running || id == null || activeSpeech != id) return@post
+      activeSpeech = null
       speaking = false
+      if (failed) captionIfUnlocked(spokenText)
+      spokenText = ""
       afterSpeech()
     }
   }
@@ -417,25 +434,27 @@ class VoiceService : Service(), RecognitionListener {
       return
     }
     if (!ready) {
-      runCatching {
-        android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 60).also { tone ->
-          tone.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 150)
-          Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 300)
-        }
-      }
-      schedule(1000)
+      captionIfUnlocked(s)
+      afterSpeech()
       return
     }
     show(VoicePhase.SPEAKING)
     speaking = true
-    if (tts?.speak(
-        s,
-        TextToSpeech.QUEUE_FLUSH,
-        Bundle().apply {
-          putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, ContextDesk.volume(this@VoiceService))
-        },
-        "reply") == TextToSpeech.ERROR)
-        resume()
+    val id = "reply-" + (++speechNumber)
+    activeSpeech = id
+    spokenText = s
+    val accepted = runCatching {
+      tts?.speak(s, TextToSpeech.QUEUE_FLUSH, Bundle().apply {
+        putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, ContextDesk.volume(this@VoiceService))
+      }, id) == TextToSpeech.SUCCESS
+    }.getOrDefault(false)
+    if (!accepted) finishSpeech(id, true)
+    else handler.postDelayed({
+      if (running && activeSpeech == id) {
+        runCatching { tts?.stop() }
+        finishSpeech(id, true)
+      }
+    }, (8000L + s.length * 145L).coerceIn(15000L, 180000L))
   }
 
   override fun onResults(b: Bundle?) {
@@ -478,6 +497,7 @@ class VoiceService : Service(), RecognitionListener {
       return
     }
     if (Commands.sleep(raw)) {
+      if (!standby) { stopSelf(); return }
       awake = false
       say("Returning to standby.")
       return
@@ -571,9 +591,13 @@ class VoiceService : Service(), RecognitionListener {
           val started = SystemClock.elapsedRealtime()
           val reply =
               try {
-                if (!ContextDesk.online(this)) {
+                if (session.key.isBlank() || !ContextDesk.online(this)) {
                   if (OnDevice.installed(this)) OnDevice.ask(this, raw)
-                  else "Offline. Try time, timer or a phone command."
+                  else when (lang) {
+                    "te-IN" -> "ప్రస్తుతం స్థానిక ఆదేశాలు అందుబాటులో ఉన్నాయి. సమయం లేదా లెక్క అడగండి."
+                    "hi-IN" -> "स्थानीय कमांड उपलब्ध हैं। समय या गणना पूछें।"
+                    else -> "Local commands are available. Ask for the time or a calculation."
+                  }
                 } else Brain.ask(raw, lang, relationship)
               } catch (e: Exception) {
                 "AI connection unavailable. Please try again."
@@ -648,6 +672,8 @@ class VoiceService : Service(), RecognitionListener {
     voiceStart = 0L
     if (phase != VoicePhase.ERROR) show(VoicePhase.OFF)
     running = false
+    activeSpeech = null
+    spokenText = ""
     handler.removeCallbacksAndMessages(null)
     wakeMic?.cancel()
     if (lock?.isHeld == true) lock?.release()

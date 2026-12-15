@@ -31,6 +31,48 @@ public class LaunchTest {
      assertNotNull(find(a,"1125"));
    }
  }
+ @Test public void teluguSetupSurvivesRecreation() {
+   try(var controller = Robolectric.buildActivity(MainActivity.class)){
+     MainActivity a=controller.get();
+     a.setTheme(android.R.style.Theme_Material_NoActionBar);
+     controller.setup();
+     find(a,"English  ·  తెలుగు  ·  हिन्दी").performClick();
+     chooseOption(1);
+     chooseOption(1);
+     assertNotNull(find(a,"ఏం చేద్దాం అన్నయ్య?"));
+     controller.recreate();
+     assertNotNull(find(controller.get(),"మాట్లాడండి"));
+     find(controller.get(),"చాట్").performClick();
+     assertNotNull(find(controller.get(),"ఇక్కడ టైప్ చేయండి"));
+   }
+ }
+ private void chooseOption(int i){
+   android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+   android.widget.ListView choices=dialog.getListView();
+   choices.performItemClick(choices.getAdapter().getView(i,null,choices),i,i);
+   org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+ }
+ @Test public void localAndCloudDraftsStaySeparate(){
+   try(var controller=Robolectric.buildActivity(MainActivity.class)){
+     MainActivity a=controller.get();
+     a.setTheme(android.R.style.Theme_Material_NoActionBar);
+     controller.setup();
+     ai.chanakya.astra.Brain.INSTANCE.setSession(
+         new ai.chanakya.astra.Brain.Session("test","https://example.invalid/api","managed"));
+     find(a,"Chat").performClick();
+     ((android.widget.EditText)find(a,"Ask Chanakya…")).setText("Unsent question");
+     find(a,"On device").performClick();
+     android.widget.EditText local=(android.widget.EditText)find(a,"Type a local command");
+     assertEquals("",local.getText().toString());
+     local.setText("10 − 4");
+     find(a,"Run").performClick();
+     assertNotNull(find(a,"6"));
+     find(a,"Gemini").performClick();
+     assertNotNull(find(a,"Unsent question"));
+   } finally {
+     ai.chanakya.astra.Brain.INSTANCE.setSession(new ai.chanakya.astra.Brain.Session());
+   }
+ }
  android.view.View find(MainActivity a,String label){
     java.util.ArrayList<android.view.View> views=new java.util.ArrayList<>();
     views.add(a.getWindow().getDecorView());

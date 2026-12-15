@@ -28,7 +28,7 @@ object Brain {
 
     fun clear() = synchronized(history) { while (history.length() > 0) history.remove(0) }
 
-    fun ask(text: String, lang: String, relationship: String, image: String? = null, isolated:Boolean=false): String =
+    fun ask(text: String, lang: String, relationship: String, image: String? = null, isolated:Boolean=false, onFailure: () -> Unit = {}): String =
         synchronized(history) {
             val active = session
             val model = active.model
@@ -84,6 +84,7 @@ object Brain {
                                 ),
                         )
                 c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                if (c.responseCode != 200) onFailure()
                 when (c.responseCode) {
                     200 -> Unit
                     401 -> return "Sign-in expired. Open Account, sign out and sign in again."
@@ -103,7 +104,7 @@ object Brain {
                                 .joinToString(" ")
                         }
                         .trim()
-                if (reply.isBlank()) return "No spoken answer was returned."
+                if (reply.isBlank()) { onFailure(); return "No spoken answer was returned." }
                 if (active !== session) return "Session changed."
                 if(isolated)return reply
                 history.put(turn("user", text)).put(turn("model", reply))

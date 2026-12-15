@@ -1,3 +1,11 @@
+# Chanakya Astra X 10.1 • Android preview
+
+Install over the V10 Preview signed with the same certificate. No app data reset is required. Home offers optional language and address setup. Profile lets you change it later. Existing language choices are kept. Not all tools are translated.
+
+Try Chat → Ippudu time entha? or task add chay Study. Reading saved tasks and notes from local chat requires device authentication. Once cloud AI is enabled, use On device for local commands. Switching between the tabs keeps the unsent cloud question in activity memory. It is not saved across process death. After a failed request, edit the question before sending again. The app never retries a paid request automatically.
+
+An unlocked foreground session shows text when the speech engine cannot play a reply. Short voice sessions can use an imported local model if cloud AI is off. Check actual speech synthesis, interruption, battery and lock-screen behaviour on a phone. Managed Gemini requires the V10 service setup below. No live deployment is bundled.
+
 # Chanakya Astra X 10 • customer preview
 
 Install over the matching V9 Preview. The preview keeps the preview9 package so local records can stay in place. Use the same signing identity for updates. Build with ./gradlew -Ppreview9 :app:assemblePilotDebug.

@@ -14,6 +14,9 @@ import org.json.JSONArray
 
 class MainActivity : Activity() {
   private val business7 by lazy { Business7(this) {
+    localOnly = false
+    cloudDraft = ""
+    retryText = null
     chat.clear()
     chatId++
     busyChat = false
@@ -362,7 +365,34 @@ class MainActivity : Activity() {
     }
   }
 
+  private fun personalize() {
+    val languages = arrayOf("English", "తెలుగు", "हिन्दी")
+    val addresses = arrayOf(
+        roles,
+        arrayOf("స్నేహితుడు", "అన్నయ్య", "అక్క", "తమ్ముడు / చెల్లి", "పెద్దవారు", "గురువు"),
+        arrayOf("दोस्त", "भैया", "दीदी", "छोटे भाई / बहन", "आदरणीय", "मार्गदर्शक"))
+    AlertDialog.Builder(this)
+        .setTitle("Language   ·   భాష   ·   भाषा")
+        .setItems(languages) { _, i ->
+          AlertDialog.Builder(this)
+              .setTitle(listOf("How should I address you?", "మిమ్మల్ని ఎలా పిలవాలి?", "आपको कैसे बुलाऊँ?")[i])
+              .setItems(addresses[i]) { _, j ->
+                prefs.edit().putString("language", codes[i]).putString("relationship", roles[j])
+                    .putBoolean("personalized", true).apply()
+                if (VoiceService.phase !in listOf(VoicePhase.OFF, VoicePhase.ERROR))
+                    toast(tr("Restart voice to apply.", "వాయిస్ మళ్లీ ప్రారంభించండి.", "आवाज़ फिर शुरू करें।"))
+                render(0)
+              }
+              .setNegativeButton(android.R.string.cancel, null).show()
+        }
+        .setNegativeButton(android.R.string.cancel, null).show()
+  }
+
   private fun home() {
+    if (!prefs.contains("language") && !prefs.getBoolean("personalized", false)) {
+      body.addView(row(tile("English  ·  తెలుగు  ·  हिन्दी") { personalize() },
+          tile("Skip") { prefs.edit().putBoolean("personalized", true).apply(); render(0) }))
+    }
     val hour = java.time.LocalTime.now().hour
     val name = prefs.getString("displayName", "").orEmpty()
     val hello =
@@ -424,15 +454,15 @@ class MainActivity : Activity() {
       status.text =
           when (phase) {
             VoicePhase.OFF ->
-                if (orb.offline) "Offline   ·   Mic off"
-                else if (Brain.key.isBlank()) "Local commands  ·  Mic off"
-                else "Chanakya AI  ·  Mic off"
-            VoicePhase.STARTING -> "Starting microphone…"
-            VoicePhase.STANDBY -> "Say “Chanakya”"
+                if (orb.offline) tr("Offline   ·   Mic off", "ఆఫ్‌లైన్ · మైక్ ఆఫ్", "ऑफ़लाइन · माइक बंद")
+                else if (Brain.key.isBlank()) tr("Local commands  ·  Mic off", "స్థానిక ఆదేశాలు · మైక్ ఆఫ్", "स्थानीय कमांड · माइक बंद")
+                else tr("Chanakya AI  ·  Mic off", "చాణక్య AI · మైక్ ఆఫ్", "चाणक्य AI · माइक बंद")
+            VoicePhase.STARTING -> tr("Starting microphone…", "మైక్ ప్రారంభమవుతోంది…", "माइक शुरू हो रहा है…")
+            VoicePhase.STANDBY -> tr("Say “Chanakya”", "“చాణక్య” అని పిలవండి", "“चाणक्य” बोलें")
             VoicePhase.LISTENING -> tr("Listening…", "వింటున్నాను…", "सुन रहा हूँ…")
             VoicePhase.THINKING -> tr("Thinking…", "ఆలోచిస్తున్నాను…", "सोच रहा हूँ…")
             VoicePhase.SPEAKING -> tr("Speaking…", "మాట్లాడుతున్నాను…", "बोल रहा हूँ…")
-            VoicePhase.ERROR -> "Voice unavailable • tap to check"
+            VoicePhase.ERROR -> tr("Voice unavailable • tap to check", "వాయిస్ సమస్య • నొక్కండి", "आवाज़ की जाँच करें")
           }
       status.setOnClickListener(if (phase == VoicePhase.ERROR) View.OnClickListener { voiceHelp() } else null)
       talk.text =
@@ -456,8 +486,8 @@ class MainActivity : Activity() {
     GeminiLive.observer?.invoke(GeminiLive.status)
     body.addView(
         row(
-            shortcut6("Vision", 5) { render(3) },
-            shortcut6("Guardian", 6) { guardian() },
+            shortcut6(tr("Vision", "చూపు", "दृष्टि"), 5) { render(3) },
+            shortcut6(tr("Guardian", "రక్షణ", "सुरक्षा"), 6) { guardian() },
             shortcut6(tr("Tasks", "పనులు", "कार्य"), 7) { render(1) }))
     body.addView(row(
         tile(tr("Hands-free", "వాయిస్", "हैंड्स-फ़्री")) { wakeSetup() },
@@ -750,7 +780,8 @@ class MainActivity : Activity() {
   }
 
   private fun settings() {
-    label("Profile", 27)
+    label(tr("Profile", "ప్రొఫైల్", "प्रोफ़ाइल"), 27)
+    button("English  ·  తెలుగు  ·  हिन्दी") { personalize() }
     button("Account   •   Sign in, backup & Plus") { Advanced.unlock(this, 170) }
     body.addView(row(tile("Privacy Centre") { render(20) }, tile("Voice & modes") { render(17) }))
     label(prefs.getString("displayName", "").orEmpty().ifBlank { "Your Chanakya" }, 20, blue)
@@ -1137,6 +1168,14 @@ class MainActivity : Activity() {
     }
     if (requestCode == 171 || requestCode == 172) {
       business7.result(requestCode, if (resultCode == RESULT_OK) data?.data else null)
+      return
+    }
+    if (requestCode == 201 || requestCode == 202) {
+      if (resultCode == RESULT_OK) {
+        val command = if (requestCode == 201) "list tasks" else "recall notes"
+        info(tr("On this phone", "ఈ ఫోన్‌లో", "इस फ़ोन पर"),
+            runCatching { Brain.local(this, command) }.getOrNull() ?: "Storage unavailable.")
+      }
       return
     }
     if (requestCode == 170) {
@@ -2032,6 +2071,9 @@ class MainActivity : Activity() {
   }
 
   private val chat = mutableListOf<Pair<String, String>>()
+  private var localOnly = false
+  private var retryText: String? = null
+  private var cloudDraft = ""
   private var busyChat = false
   private var chatId = 0
 
@@ -2059,6 +2101,10 @@ class MainActivity : Activity() {
     fun submit(raw: String) {
       val q = raw.trim()
       if (q.isEmpty()) return
+      if (Offline.list(q) || Offline.recall(q)) {
+        Advanced.unlock(this, if (Offline.list(q)) 201 else 202)
+        return
+      }
       val result = runCatching { Brain.local(this, Offline.expression(q)) }
           .getOrElse { "Local storage unavailable. Please try again." }
       answer.text = result ?: tr("Try time, date, a calculation, add task or remember.",
@@ -2080,8 +2126,17 @@ class MainActivity : Activity() {
 
   private fun geminiPage() {
     label(tr("Chat", "సంభాషణ", "चैट"), 28)
-    if (Brain.key.isBlank()) {
+    if (Brain.key.isNotBlank()) {
+      body.addView(row(
+          tile(tr("On device", "ఫోన్‌లో", "फ़ोन पर"), localOnly) { localOnly = true; render(8) },
+          tile("Gemini", !localOnly) { localOnly = false; render(8) }))
+    }
+    if (Brain.key.isBlank() || localOnly) {
       localDesk()
+      if (localOnly && Brain.key.isNotBlank()) {
+        if (OnDevice.installed(this)) button("Offline model") { offlineChat() }
+        return
+      }
       label(tr("Cloud AI", "క్లౌడ్ AI", "क्लाउड AI"), 18, blue)
       if (!business7.configured) {
         label(tr("This preview works locally until the account server is connected.",
@@ -2099,10 +2154,12 @@ class MainActivity : Activity() {
       if (OnDevice.installed(this)) button("Offline model") { offlineChat() }
       return
     }
-    body.addView(row(tile("Offline chat") { offlineChat() }, tile("Incognito") { incognito6() }))
+    if (OnDevice.installed(this)) button("Offline model") { offlineChat() }
+    if (!ContextDesk.online(this)) {
+      label(tr("Offline. Use On device or reconnect to send.", "ఇంటర్నెట్ లేదు. ఫోన్‌లో ఆదేశాలు వాడండి.", "ऑफ़लाइन। फ़ोन पर कमांड चलाएँ।"), 16, blue)
+    }
     label("Chanakya AI   •   Gemini", 15, blue)
-    button("My AI usage   •   Free & Plus") { business7.usage() }
-    button("Account & Plus") { Advanced.unlock(this, 170) }
+
     label(
         tr(
             "Type in English, Telugu or Hindi.",
@@ -2119,33 +2176,51 @@ class MainActivity : Activity() {
           hint = tr("Ask Chanakya…", "చాణక్యని అడగండి…", "चाणक्य से पूछें…")
           isSaveEnabled = false
           maxLines = 5
+          setText(cloudDraft)
+          setSelection(text.length)
+          addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+              cloudDraft = s?.toString().orEmpty()
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+          })
           filters = arrayOf(android.text.InputFilter.LengthFilter(3000))
           body.addView(this)
         }
     fun send(message: String) {
       val q = message.trim()
       if (busyChat || q.isBlank()) return
+      if (!ContextDesk.online(this)) {
+        toast(tr("Offline. Your message has not been sent.", "ఇంటర్నెట్ లేదు. సందేశం పంపలేదు.", "ऑफ़लाइन। संदेश नहीं भेजा गया।"))
+        return
+      }
+      cloudDraft = ""
+      retryText = null
       val active = Brain.session
       val id = ++chatId
       busyChat = true
       render(8)
       Thread {
+            var failed = false
             val answer =
                 runCatching {
                       Brain.ask(
                           q,
                           prefs.getString("language", "en-IN") ?: "en-IN",
                           prefs.getString("relationship", "Friend") ?: "Friend",
+                          onFailure = { failed = true },
                       )
                     }
-                    .getOrDefault("No response. Check your connection.")
+                    .getOrElse { failed = true; "No response. Check your connection." }
             runOnUiThread {
               if (id != chatId) return@runOnUiThread
               busyChat = false
               if (!isDestroyed && active === Brain.session) {
+                retryText = if (failed) q else null
                 chat.add(q to answer)
                 if (chat.size > 6) chat.removeAt(0)
-                if (page == 8) render(8)
+                if (page == 8 && !localOnly) render(8)
               }
             }
           }
@@ -2156,8 +2231,16 @@ class MainActivity : Activity() {
             tile(if (busyChat) "Thinking…" else "Send", true) { send(field.text.toString()) },
             tile("Voice") { voice(true) },
         ))
-    if (chat.isEmpty() && !busyChat)
-        button("Try • తెలుగు") { send("నమస్కారం చాణక్య! నువ్వు నాకు ఎలా సహాయం చేయగలవు?") }
+    field.isEnabled = !busyChat
+    retryText?.let { previous ->
+      button(tr("Edit last question", "చివరి ప్రశ్న మార్చండి", "पिछला सवाल बदलें")) {
+        field.setText(previous)
+        field.setSelection(previous.length)
+        field.requestFocus()
+      }
+    }
+    if (chat.isEmpty() && !busyChat && cloudDraft.isEmpty())
+        button("Try • తెలుగు") { if (field.text.isBlank()) field.setText("నమస్కారం చాణక్య! నువ్వు నాకు ఎలా సహాయం చేయగలవు?") }
     chat.asReversed().forEach { (q, a) ->
       label(q, 16, blue)
       label(a, 17).setTextIsSelectable(true)
@@ -2165,10 +2248,14 @@ class MainActivity : Activity() {
     fun reset() {
       chatId++
       busyChat = false
+      retryText = null
+      cloudDraft = ""
       chat.clear()
       Thread { Brain.clear() }.start()
       render(8)
     }
+    body.addView(row(tile("AI usage") { business7.usage() }, tile("Incognito") { incognito6() }))
+    button("Account & Plus") { Advanced.unlock(this, 170) }
     button("Clear conversation") { reset() }
     button("Turn off cloud AI") { business7.disconnectAI() }
   }
