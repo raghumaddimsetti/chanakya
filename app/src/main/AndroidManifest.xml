@@ -37,6 +37,17 @@
     <application android:name=".wake.WakeApp" android:label="Chanakya AI Assistance" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false">
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui"/>
+        <activity android:name=".guard.ShieldSettingsActivity" android:exported="false"/>
+        <service android:name=".guard.ChanakayaCallScreeningService"
+            android:permission="android.permission.BIND_SCREENING_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.telecom.CallScreeningService"/></intent-filter>
+        </service>
+        <service android:name=".guard.LiveCallScamMonitor" android:exported="false"
+            android:foregroundServiceType="microphone"/>
+        <receiver android:name=".guard.FakeSmsReceiver" android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter><action android:name="android.provider.Telephony.SMS_RECEIVED"/></intent-filter>
+        </receiver>
         <service android:name=".setup.ChanakayaAccessibilityService" android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:label="@string/wa_voice">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

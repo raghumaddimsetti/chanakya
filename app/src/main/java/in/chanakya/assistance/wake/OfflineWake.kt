@@ -11,7 +11,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /** Worker owns the native handles and releases the microphone before dispatch. */
-internal class OfflineWake(private val app:Context) {
+internal class OfflineWake(private val app:Context, private val callMode:Boolean=false) {
     private val executor=Executors.newSingleThreadExecutor()
     private val revision=AtomicLong()
     private val main=Handler(Looper.getMainLooper())
@@ -57,7 +57,7 @@ internal class OfflineWake(private val app:Context) {
     }
     @android.annotation.SuppressLint("MissingPermission")
     private fun detect(m:Model,id:Long):Boolean {
-        val grammar=org.json.JSONArray(VoiceCommands.phrases + "[unk]").toString()
+        val grammar=org.json.JSONArray((if(callMode) `in`.chanakya.assistance.guard.ShieldRules.phrases else VoiceCommands.phrases) + "[unk]").toString()
         val decoder=Recognizer(m,16000f,grammar)
         try {
             val min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
@@ -70,13 +70,19 @@ internal class OfflineWake(private val app:Context) {
                 check(mic.recordingState==AudioRecord.RECORDSTATE_RECORDING)
                 val buffer=ShortArray(1600)
                 var previous=""
+                var quiet=0
                 while(id==revision.get()) {
                     val n=mic.read(buffer,0,buffer.size)
                     check(n>0)
+                    if(callMode) {
+                        quiet=if((0 until n).all { buffer[it].toInt()==0 }) quiet+n else 0
+                        if(quiet>=48000) return false
+                    }
                     val final=decoder.acceptWaveForm(buffer,n)
                     val text=if(final) JSONObject(decoder.result).optString("text")
                         else JSONObject(decoder.partialResult).optString("partial")
-                    if(VoiceCommands.wake(text) && (final || previous==text)) return true
+                    val match=if(callMode) `in`.chanakya.assistance.guard.ShieldRules.danger(text) else VoiceCommands.wake(text)
+                    if(match && (final || previous==text)) return true
                     previous=if(final) "" else text
                 }
                 return false

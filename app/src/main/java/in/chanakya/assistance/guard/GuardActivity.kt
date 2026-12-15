@@ -57,6 +57,7 @@ class GuardActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeList
         setContentView(scroll)
         action("‹ Home") { finish() }
         label("Pre-Scam Guard",30f)
+        action("Call, SMS & speakerphone shield") { startActivity(Intent(this,ShieldSettingsActivity::class.java)) }
         banner = label(NIGHT_NOTE,18f)
         label("Paste a message, choose a screenshot, scan a QR, or describe a call. Analyze sends the selected evidence to Gemini when configured.",17f)
         draft = EditText(this).apply {

@@ -34,6 +34,11 @@ class MainActivity : Activity() {
         wakeSettings.getString("error","")?.takeIf { it.isNotBlank() && ::status.isInitialized }?.let { status.text=it }
     }
     private fun startAlexa() {
+        if(`in`.chanakya.assistance.guard.LiveCallScamMonitor.running) {
+            status.text="Stop speakerphone shield before enabling Alexa Mode."
+            syncAlexa()
+            return
+        }
         if(!SpeechRecognizer.isRecognitionAvailable(this)) {
             Toast.makeText(this,"Install an Android speech recognition provider for commands.",Toast.LENGTH_LONG).show();syncAlexa();return
         }
@@ -302,6 +307,10 @@ class MainActivity : Activity() {
     }
     private fun permitted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
     private fun listen(language:String="te-IN") {
+        if(`in`.chanakya.assistance.guard.LiveCallScamMonitor.running) {
+            status.text="Stop speakerphone shield before using Talk."
+            return
+        }
         `in`.chanakya.assistance.wake.ChanakyaWakeService.instance?.let { it.manualWake();return }
         if (!active || !home || tab != 0 || thinking || recognizer != null || waitingPermission || alert?.isShowing == true) return
         if (!permitted(Manifest.permission.RECORD_AUDIO)) {
