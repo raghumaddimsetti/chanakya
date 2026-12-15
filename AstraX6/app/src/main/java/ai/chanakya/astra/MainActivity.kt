@@ -455,6 +455,7 @@ class MainActivity : Activity() {
     val talk =
         tile("", true) {
           if (GeminiLive.status != "Idle") stopService(Intent(this, GeminiLive::class.java))
+          else if (OfflineWake.active) wakeSetup()
           else voice(true)
         }
     orb.setOnClickListener {
@@ -510,6 +511,33 @@ class MainActivity : Activity() {
       }
     }
     GeminiLive.observer?.invoke(GeminiLive.status)
+    // Refresh even after returning from Settings where activity observers were detached.
+    val syncVoice = object : Runnable {
+        private var previous = ""
+        override fun run() {
+            if (!status.isAttachedToWindow) return
+            val live = GeminiLive.status
+            val current = if (OfflineWake.active) OfflineWake.phase else VoiceService.phase
+            val key = "$live-$current-${OfflineWake.active}-${OfflineWake.monitoring}"
+            if (previous != key) {
+                previous = key
+                update(current)
+                if (live != "Idle") {
+                    status.text = live
+                    orb.phase = VoicePhase.LISTENING
+                    talk.text = "End live session"
+                } else if (OfflineWake.active) {
+                    if (current == VoicePhase.STANDBY) status.text = tr("Say Chanakaya","చాణక్య అని పిలవండి","चाणक्य बोलें")
+                    talk.text = tr("Manage hands-free","హ్యాండ్స్ ఫ్రీ సెట్టింగులు","हैंड्स-फ़्री सेटिंग")
+                } else if (OfflineWake.monitoring) {
+                    status.text = "Guardian • microphone check"
+                }
+                orb.contentDescription = talk.text
+            }
+            status.postDelayed(this,400)
+        }
+    }
+    status.post(syncVoice)
     body.addView(
         row(
             shortcut6(tr("Vision", "చూపు", "दृष्टि"), 5) { render(3) },
@@ -2744,12 +2772,31 @@ class MainActivity : Activity() {
 
   private fun beginLive(data: Intent?) {
     if (OfflineWake.monitoring) { toast("Stop the live scam monitor first."); return }
-    if (OfflineWake.active) { toast("Stop Vosk in Hands-free first."); return }
+    if (OfflineWake.active) {
+      if (OfflineWake.emergencyPending) { toast("SOS countdown active"); return }
+      AlertDialog.Builder(this).setTitle("Switch to Gemini Live?")
+          .setMessage("This stops offline wake and voice SOS. Switch Voice service on again after ending Live.")
+          .setNegativeButton("Keep hands-free",null)
+          .setPositiveButton("Switch") { _, _ ->
+              OfflineWake.stop(this)
+              waitForVoiceRelease(data, 30)
+          }.show()
+      return
+    }
     if (Brain.key.isBlank() || Brain.session.endpoint.isNotBlank()) return
     val i = Intent(this, GeminiLive::class.java)
     if (data != null) i.putExtra("grant", data)
     runCatching { startForegroundService(i) }
         .onFailure { toast("Cannot start Live. Check permissions.") }
+  }
+
+  private fun waitForVoiceRelease(data: Intent?, tries: Int) {
+    window.decorView.postDelayed({
+        if (isDestroyed || isFinishing || !hasWindowFocus()) return@postDelayed
+        if (!OfflineWake.active && !OfflineWake.releasing) beginLive(data)
+        else if (tries > 0) waitForVoiceRelease(data,tries - 1)
+        else toast("Microphone still busy. Try Live again.")
+    }, 120)
   }
 
   private var training: WakeMic? = null

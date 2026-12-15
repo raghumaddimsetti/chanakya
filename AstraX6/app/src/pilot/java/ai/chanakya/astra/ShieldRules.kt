@@ -26,7 +26,9 @@ object ShieldRules {
     val phrases = listOf("o t p","oh t p","oh tee pea","one time password","your o t p","c v v","see vee vee",
         "pin","police","digital arrest","bank block","bank blocked",
         "what time is it","hello","good morning","thank you","tell me your","please give me your",
-        "share your","card number","verify your","this is","the")
-    private val keyword = Regex("""(?i)\b(?:o[ .-]?t[ .-]?p|c[ .-]?v[ .-]?v|oh t p|oh tee pea|see vee vee|one time password|pin|police|digital arrest|bank block(?:ed)?)\b""")
+        "share your","card number","verify your","this is","the",
+        "otp","o teepee","oh teepee","o tee pee","oh tee pee","o t pee","oh t pee",
+        "c vee vee","see v v","p i n","pee eye en")
+    private val keyword = Regex("""(?i)\b(?:o[ .-]?t[ .-]?p|c[ .-]?v[ .-]?v|(?:o|oh) (?:teepee|(?:t|tee) (?:p|pea|pee))|(?:c|see) (?:v|vee) (?:v|vee)|p i n|pee eye en|one time password|pin|police|digital arrest|bank block(?:ed)?)\b""")
     fun scamSpeech(text: String) = keyword.containsMatchIn(text)
 }

@@ -10,6 +10,9 @@ import android.provider.Settings
 
 object OfflineWake {
     @Volatile var active = false
+    @Volatile var phase = VoicePhase.OFF
+    @Volatile var releasing = false
+    @Volatile var emergencyPending = false
     @Volatile var monitoring = false
     private fun intent(a: Activity) = Intent().setClassName(a.packageName,
         "ai.chanakya.astra.ChanakayaVoiceService")
@@ -17,8 +20,9 @@ object OfflineWake {
     fun stop(a: Activity) { a.stopService(intent(a)) }
     fun setup(a: Activity) {
         if (active) { stop(a); return }
+        if (releasing) return
         AlertDialog.Builder(a).setTitle("Chanakaya • offline wake")
-            .setMessage("Vosk listens locally with the screen off and may wake the display. Uses battery. After the spoken reply, Android speech recognition may send commands to your speech provider if local recognition is unavailable. Stop from the notification. Calls and messages require an unlocked phone and spoken approval. " +
+            .setMessage("Vosk listens locally with the screen off and may wake the display. Uses battery. After the spoken reply, Android speech recognition may send commands to your speech provider if local recognition is unavailable. Stop from the notification. Say Ask Gemini followed by a question to send that question to your configured AI while unlocked. Calls and messages require an unlocked phone and spoken approval. " +
                 a.getString(R.string.control_detail))
             .setPositiveButton("Start listening") { _, _ ->
                 val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)

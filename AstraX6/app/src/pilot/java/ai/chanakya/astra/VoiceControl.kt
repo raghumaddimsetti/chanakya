@@ -24,6 +24,10 @@ internal object VoiceControl {
         }
         return null
     }
+    private val aiPrefix = Regex("""^(?:ask gemini|gemini|జెమిని)[ ,:]+(.+)$""",RegexOption.IGNORE_CASE)
+    fun aiQuestion(raw:String):String? = aiPrefix.matchEntire(raw.trim())?.groupValues?.get(1)
+        ?.trim()?.takeIf { it.length in 1..400 && !it.any(Char::isISOControl) }
+
     fun sendYes(reply: String) = Commands.normalize(reply) in setOf(
         "yes send", "send now", "send it", "avunu pampu", "అవును పంపు", "పంపు")
 }

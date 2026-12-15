@@ -11,16 +11,18 @@ import java.io.File
 import java.util.zip.ZipInputStream
 
 /** Called on one worker. Always release the input before Android speech takes over. */
-internal class VoskWake(private val context: Context) {
+internal class VoskWake(private val context: Context, private val commandModel: Boolean = false) {
     private var model: Model? = null
 
+    fun prepare() { if (model == null) model = load() }
+
     private fun load(): Model {
-        val dir = File(context.noBackupFilesDir, "vosk-in-0.4")
+        val dir = File(context.noBackupFilesDir, if (commandModel) "vosk-us-0.15" else "vosk-in-0.4")
         if (!dir.isDirectory) {
-            val tmp = File(context.noBackupFilesDir, "vosk-unpacking")
+            val tmp = File(context.noBackupFilesDir, dir.name + "-unpacking")
             tmp.deleteRecursively()
             check(tmp.mkdirs())
-            ZipInputStream(context.assets.open("chanakaya-in.zip")).use { input ->
+            ZipInputStream(context.assets.open(if (commandModel) "chanakaya-us.zip" else "chanakaya-in.zip")).use { input ->
                 while (true) {
                     val entry = input.nextEntry ?: break
                     if (entry.isDirectory) continue
@@ -42,6 +44,8 @@ internal class VoskWake(private val context: Context) {
         val grammar = JSONArray(phrases + "[unk]").toString()
         Recognizer(loaded, 16000f, grammar).use { decoder ->
             if (finalOnly) decoder.setWords(true)
+            // Give the acoustic model a baseline before a short first syllable.
+            if (commandModel) decoder.acceptWaveForm(ShortArray(3200),3200)
             val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT)
             check(min > 0)

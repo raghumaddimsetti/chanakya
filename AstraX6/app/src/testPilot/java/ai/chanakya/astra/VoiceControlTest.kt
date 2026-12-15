@@ -4,6 +4,17 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class VoiceControlTest {
+    @Test fun geminiRequiresExplicitPrefix() {
+        assertEquals("Explain photosynthesis",VoiceControl.aiQuestion("Ask Gemini, Explain photosynthesis"))
+        assertEquals("తెలుగు",VoiceControl.aiQuestion("జెమిని తెలుగు"))
+        listOf("call dad","whatsapp dad message gemini hello","gemini","gemini   ","emergency","yes","help").forEach { assertNull(VoiceControl.aiQuestion(it)) }
+    }
+    @Test fun offlineFinderAndAlarmGrammar() {
+        assertTrue(DailyVoice.utility.containsAll(listOf("where is my phone","find my phone")))
+        assertTrue("set alarm for six am" in DailyVoice.alarmWords)
+        val a=DailyVoice.alarm("set alarm for six am")
+        assertEquals(6,a?.hour);assertEquals(0,a?.minute)
+    }
     @Test fun wake() {
         assertTrue(VoiceControl.wake("[unk] chana kaya"))
         assertTrue(VoiceControl.wake("చాణక్య"))

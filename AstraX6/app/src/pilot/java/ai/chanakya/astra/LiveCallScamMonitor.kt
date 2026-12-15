@@ -78,7 +78,7 @@ class LiveCallScamMonitor : Service() {
             }
         })
         worker.execute {
-            val wake = VoskWake(applicationContext)
+            val wake = VoskWake(applicationContext, commandModel = true)
             val hit = try {
                 wake.listen(ShieldRules.phrases, ShieldRules::scamSpeech, { samples,n ->
                     for (i in 0 until n) if (kotlin.math.abs(samples[i].toInt()) > 64) {

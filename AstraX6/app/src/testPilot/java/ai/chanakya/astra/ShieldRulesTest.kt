@@ -4,6 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ShieldRulesTest {
+    @Test fun spokenInitials() {
+        listOf("otp","o teepee","oh teepee","oh t pee","give me your o teepee","see vee vee","c vee vee","p i n","pin").forEach { assertTrue(it,ShieldRules.scamSpeech(it)) }
+        listOf("teepee","o t","see","play music","what time is it","opt","civic","spinning").forEach { assertFalse(it,ShieldRules.scamSpeech(it)) }
+    }
     @Test fun calls() {
         assertTrue(ShieldRules.spam("+91 140-123-4567",false,false))
         assertFalse(ShieldRules.spam("1401234567",true,true))

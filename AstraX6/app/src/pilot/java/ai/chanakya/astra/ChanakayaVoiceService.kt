@@ -19,6 +19,7 @@ class ChanakayaVoiceService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val wake by lazy { VoskWake(applicationContext) }
+    private val utilities by lazy { VoskWake(applicationContext, commandModel = true) }
     private val sos by lazy { SosDispatch(this) }
     private var locate = false
     private val settings by lazy { getSharedPreferences("settings",0) }
@@ -86,6 +87,7 @@ class ChanakayaVoiceService : Service() {
             check(!OfflineWake.monitoring && VoiceService.phase in listOf(VoicePhase.OFF,VoicePhase.ERROR) && GeminiLive.status == "Idle")
             check(!low())
             active = true
+            OfflineWake.phase = VoicePhase.STARTING
             OfflineWake.active = true
             cpu = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Chanakaya:WakeAudio").apply {
                 setReferenceCounted(false)
@@ -114,11 +116,14 @@ class ChanakayaVoiceService : Service() {
 
     private fun standby(delay: Long = 350) {
         if (!active) return
+        OfflineWake.emergencyPending = false
+        OfflineWake.phase = if(delay>1500) VoicePhase.STARTING else VoicePhase.STANDBY
         val id = ++turn
         main.postDelayed({
             if (!active || id != turn) return@postDelayed
             if (audio.mode != AudioManager.MODE_NORMAL) return@postDelayed standby(2000)
             if (!allowed(Manifest.permission.RECORD_AUDIO)) return@postDelayed shutdown()
+            OfflineWake.phase = VoicePhase.STANDBY
             worker.execute {
                 var emergency = false
                 val armed = Rescue.armed(this)
@@ -130,6 +135,10 @@ class ChanakayaVoiceService : Service() {
                         emergency = armed && Rescue.trigger(text)
                         emergency || VoiceControl.wake(text)
                     }, finalOnly = armed) { active && id == turn && audio.mode == AudioManager.MODE_NORMAL }
+                }
+                if (match.getOrNull()==true && !emergency && (!ContextDesk.online(this) || muted() || !SpeechRecognizer.isRecognitionAvailable(this))) {
+                    OfflineWake.phase = VoicePhase.STARTING
+                    runCatching { utilities.prepare() }
                 }
                 main.post {
                     if (!active || id != turn) return@post
@@ -166,6 +175,7 @@ class ChanakayaVoiceService : Service() {
     private fun speak(text: String, next: () -> Unit = { standby() }) {
         if (!active || muted()) return standby()
         val id = ++turn
+        OfflineWake.phase = VoicePhase.SPEAKING
         speechDone = { ok ->
             speechDone = null
             if (ok) next() else standby()
@@ -187,6 +197,7 @@ class ChanakayaVoiceService : Service() {
     private fun listen(done: (String) -> Unit) {
         if (!active || audio.mode != AudioManager.MODE_NORMAL) return standby()
         val id = ++turn
+        OfflineWake.phase = VoicePhase.LISTENING
         fun finish(raw: String?) {
             if (!active || turn != id) return
             ++turn
@@ -226,13 +237,14 @@ class ChanakayaVoiceService : Service() {
     }
 
     private fun offlineCommand() {
+        OfflineWake.phase = VoicePhase.LISTENING
         val id = ++turn
         val until = SystemClock.elapsedRealtime()+10000L
         worker.execute {
             var heard = ""
             val grammar = DailyVoice.utility + DailyVoice.alarmWords + listOf("help","emergency","stop listening","hello")
             val found = runCatching {
-                wake.listen(grammar,{ value ->
+                utilities.listen(grammar,{ value ->
                     heard = value.trim()
                     heard in grammar && heard!="hello"
                 },finalOnly=true) { active && turn==id && SystemClock.elapsedRealtime()<until }
@@ -251,6 +263,7 @@ class ChanakayaVoiceService : Service() {
             return
         }
         val id=++turn
+        OfflineWake.emergencyPending = true
         if (!muted()) tts?.speak("SOS in ten seconds. Say cancel to stop.",TextToSpeech.QUEUE_FLUSH,null,"sos")
         main.postDelayed({
             if(!active || turn!=id || !sos.pending) return@postDelayed
@@ -261,7 +274,7 @@ class ChanakayaVoiceService : Service() {
                     }
                 }.getOrDefault(false)
                 main.post {
-                    if(active && turn==id && cancel && sos.cancel()) speak("SOS cancelled.")
+                    if(active && turn==id && cancel && sos.cancel()) { OfflineWake.emergencyPending=false; speak("SOS cancelled.") }
                 }
             }
         },3500)
@@ -276,7 +289,11 @@ class ChanakayaVoiceService : Service() {
         if (Commands.stop(text)) return shutdown()
         if (!screenReady()) return speak("Please unlock your phone and ask again.")
         when (val request = VoiceControl.parse(text)) {
-            null -> speak("Try call Dad, WhatsApp Dad message hello, play music or search.")
+            null -> {
+                val question = VoiceControl.aiQuestion(text)
+                if (question == null) speak("For questions, say Ask Gemini, then your question.")
+                else askGemini(question)
+            }
             is VoiceControl.Query -> search(request)
             is VoiceControl.Contact -> {
                 val id = ++turn
@@ -294,6 +311,31 @@ class ChanakayaVoiceService : Service() {
                 }
             }
         }
+    }
+
+    private fun askGemini(question: String) {
+        val session = Brain.session
+        if (session.key.isBlank()) return speak("Connect Gemini in Chat first.")
+        if (Smart.sensitive(question) || !screenReady()) return speak("Please leave private details out.")
+        if (!ContextDesk.online(this)) return speak("Gemini needs an internet connection.")
+        val id = ++turn
+        OfflineWake.phase = VoicePhase.THINKING
+        val relation = settings.getString("relationship","Friend") ?: "Friend"
+        Thread {
+            val reply = runCatching {
+                if (!active || id != turn || session !== Brain.session || !screenReady()) return@Thread
+                Brain.ask(question,lang,relation,isolated=true)
+            }.getOrDefault("Gemini connection unavailable.")
+            main.post {
+                if (active && turn == id) {
+                    if (!screenReady() || session !== Brain.session) standby()
+                    else speak(reply.take(600))
+                }
+            }
+        }.start()
+        main.postDelayed({
+            if (active && turn == id) speak("Gemini timed out. Please try again.")
+        },25000)
     }
 
     private fun verifyChat(target: VoiceCalls.Target): VoiceCalls.Target? {
@@ -376,6 +418,9 @@ class ChanakayaVoiceService : Service() {
         active = false
         sos.cancel()
         Finder.stop()
+        OfflineWake.releasing = true
+        OfflineWake.phase = VoicePhase.OFF
+        OfflineWake.emergencyPending = false
         OfflineWake.active = false
         ++turn
         main.removeCallbacksAndMessages(null)
@@ -384,7 +429,7 @@ class ChanakayaVoiceService : Service() {
         recognizer?.destroy()
         tts?.stop()
         tts?.shutdown()
-        worker.execute { wake.close() }
+        worker.execute { try { wake.close(); utilities.close() } finally { OfflineWake.releasing = false } }
         worker.shutdown()
         listOf(cpu,display).forEach { if (it?.isHeld == true) it.release() }
         super.onDestroy()

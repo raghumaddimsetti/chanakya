@@ -3,3 +3,4 @@ https://alphacephei.com/vosk/models
 https://github.com/alphacep/vosk-api
 JNA 5.18.1 https://github.com/java-native-access/jna
 Distributed under Apache License 2.0. See Apache-2.0.txt.
+Additional English command model vosk-model-small-en-us-0.15 by Alpha Cephei, Apache License 2.0.
